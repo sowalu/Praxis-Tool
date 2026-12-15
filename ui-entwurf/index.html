@@ -164,6 +164,7 @@ dialog::backdrop{background:rgba(10,20,22,.5)}
   <a href="#patientinnen" data-r="patientinnen">Patientinnen</a>
   <a href="#rechnungen" data-r="rechnungen">Rechnungen <span class="badge">1</span></a>
   <a href="#jahr" data-r="jahr">Jahresübersicht</a>
+  <a href="#info" data-r="info">Kassen-Info</a>
   <div class="foot">Letzte Sicherung: gestern, 18:02<br>Datenordner: Dokumente\Praxis
     <button type="button" id="backup">Sicherung jetzt erstellen</button></div>
 </nav>
@@ -171,7 +172,7 @@ dialog::backdrop{background:rgba(10,20,22,.5)}
 </div>
 
 <dialog id="dlg"><form method="dialog" class="dl" id="voForm">
-  <h2 style="margin-top:0">Neue Verordnung</h2>
+  <div class="spread"><h2 style="margin-top:0">Neue Verordnung</h2><a href="#info" class="btn sm" style="text-decoration:none">i Kassen-Info</a></div>
   <p class="sub" id="voFor"></p>
   <div class="form">
     <label>Kasse<select id="voK"><option>ÖGK</option><option>BVAEB</option><option>SVS</option><option>KFA</option><option>keine (privat)</option></select></label>
@@ -225,7 +226,7 @@ const P=[
 ];
 const TODAY=[
  {t:'09:00',p:1,src:'Cal.com',h:{k:'',b:'Behandlung 10 von 10',s:'Sammelrechnung heute übergeben, sie ist schon vorbereitet.'}},
- {t:'10:30',p:2,src:'Cal.com',h:{k:'',b:'50 Min gebucht, 45 Min verordnet',s:'Die BVAEB zahlt nur die verordneten 45 Minuten Lymphdrainage.'}},
+ {t:'10:30',p:2,src:'Cal.com',h:{k:'',b:'BVAEB: Unterschrift auf der Rechnung',s:'Die Patientin bestätigt die Behandlungen am Serienende mit ihrer Unterschrift.'}},
  {t:'13:00',p:3,src:'Cal.com',h:{k:'bad',b:'SVS-Bewilligung fehlt',s:'Ohne Bewilligung bekommt sie nichts zurück. Vor der Behandlung ansprechen.'}},
  {t:'15:30',p:5,src:'händisch',h:{k:'ok',b:'Einzeltermin ohne Verordnung',s:'Kleinbetragsrechnung, Kleinunternehmer-Hinweis.'}}
 ];
@@ -333,7 +334,7 @@ V.sammelrechnung=id=>{
   const days=['2026-11-26','2026-11-28','2026-12-01','2026-12-02','2026-12-04','2026-12-09','2026-12-11','2026-12-15','2026-11-24','2026-11-25'].slice(0,n).sort();
   const lines=days.map((d,i)=>[d,voText({leist:v.leist.map(l=>[l[0],l[1],1])}).replace(/1× /g,''),i%2?'bar':'Bankomat']);
   return `<p class="sample" style="margin:0 0 8px"><a href="#akte-${p.id}" style="color:inherit">${esc(name(p))}</a> / Sammelrechnung</p>
-  <div class="spread" style="margin-bottom:16px"><h1>Sammelrechnung</h1><span class="row"><button class="btn" type="button" data-act="mail">Per E-Mail senden</button><button class="btn pri" type="button" data-act="pdf">Als PDF speichern</button></span></div>
+  <div class="spread" style="margin-bottom:16px"><h1>Sammelrechnung</h1><span class="row"><button class="btn" type="button" data-act="enc">PDF mit Passwort</button><button class="btn pri" type="button" data-act="pdf">Drucken</button></span></div>
   <article class="paper">
    <div class="spread"><div><h3>Honorarnote Nr. 2026-043</h3>Weiz, 15.12.2026</div><div class="stamp"><b>Vorname Nachname</b><br>Heilmasseur<br>Praxisstraße 1, 8160 Weiz<br>Tel. 0664 555 0100</div></div>
    <div class="two"><div><b>Patientin</b><br>${esc(name(p))}<br>${esc(p.adr)}<br>geb. ${p.geb}<br>SV-Nr. ${p.sv} · ${esc(p.kasse)}</div>
@@ -354,6 +355,22 @@ V.jahr=()=>{const sum=MON.reduce((a,b)=>a+b,0);const max=Math.max(...MON);
  <h2>Nach Leistung</h2><div class="scroll"><table><thead><tr><th>Leistung</th><th>Anzahl</th><th>Umsatz</th></tr></thead><tbody><tr><td>Heilmassage (mit Verordnung)</td><td>142</td><td>${eur(9940)}</td></tr><tr><td>Lymphdrainage (mit Verordnung)</td><td>38</td><td>${eur(2660)}</td></tr><tr><td>Massage ohne Verordnung</td><td>40</td><td>${eur(2800)}</td></tr></tbody></table></div>
  <div class="row" style="margin-top:16px"><button class="btn" type="button" data-act="pdf">Für die Steuer als PDF</button><button class="btn" type="button" data-act="pdf">Als Tabelle (CSV)</button></div><p class="sample">Beispielzahlen, erfunden.</p>`;};
 
+V.info=()=>`<h1>Kassen-Info</h1><p class="sub">Zum Nachschauen: was auf die Verordnung gehört und was die Kassen zurückzahlen</p>
+ <div class="grid2"><section class="card"><h2 style="margin-top:0">Verordnung mit dem höchsten ÖGK-Zuschuss</h2>
+ <p style="font-size:20px;margin:0 0 8px"><b>10× Heilmassage 20 Min + 10× Bindegewebsmassage 20 Min</b></p>
+ <p>ergibt <b>15,40 €</b> pro Termin. Bei Lymphödem: <b>Manuelle Lymphdrainage 45 Min</b> = 16,90 €.</p>
+ <p class="sample">Auf der Verordnung müssen stehen: Anzahl, Bezeichnung, Dauer, Diagnose. Verschiedene Leistungen dürfen am selben Termin kombiniert werden, dieselbe zweimal nicht. Die Ärztin verordnet, was medizinisch passt.</p></section>
+ <section class="card"><h2 style="margin-top:0">Bewilligung und Fristen</h2><div class="scroll"><table class="stack"><thead><tr><th>Kasse</th><th>Bewilligung</th><th>Beginn</th></tr></thead><tbody>
+ <tr><td>ÖGK</td><td>nein (bis mind. 30.6.2027)</td><td>Empfehlung binnen 30 Tagen, fertig in 6 Monaten</td></tr>
+ <tr><td>BVAEB</td><td>nein</td><td>binnen 1 Monat; Unterschrift der Patientin</td></tr>
+ <tr><td>SVS</td><td><b>ja, vorher</b></td><td>binnen 3 Monaten ab Bewilligung</td></tr></tbody></table></div></section></div>
+ <h2>Zuschüsse pro Sitzung</h2><div class="scroll"><table class="stack"><thead><tr><th>Leistung</th><th>ÖGK</th><th>BVAEB</th><th>SVS</th></tr></thead><tbody>
+ ${[['Heilmassage 10 Min','5,40 €','5,70 €','–'],['Heilmassage 20 Min','10,60 €','11,20 €','5,31 € (15–20 Min)'],['Bindegewebsmassage','4,80 € (20 Min)','5,30 €','unklar'],['Lymphdrainage 30 Min','11,20 €','11,90 €','9,29 €'],['Lymphdrainage 45 Min','16,90 €','17,70 €','–'],['Lymphdrainage 50 Min','–','–','15,47 €'],['Fango 20 Min','2,50 €','2,80 €','5,75 €']].map(r=>`<tr>${r.map((c,i)=>i?`<td>${c}</td>`:`<td><b>${c}</b></td>`).join('')}</tr>`).join('')}
+ </tbody></table></div>
+ <p class="sample">Stand: ÖGK und BVAEB Jänner 2026, SVS Jänner 2025. Quelle: Tariflisten der WKO für <a href="https://www.wko.at/oe/gewerbe-handwerk/fusspfleger-kosmetiker-masseure/tarife-heilmasseure-oegk.pdf">ÖGK</a>, <a href="https://www.wko.at/oe/gewerbe-handwerk/fusspfleger-kosmetiker-masseure/tarife-heilmasseure-bvaeb.pdf">BVAEB</a> und <a href="https://wko.at/oe/gewerbe-handwerk/fusspfleger-kosmetiker-masseure/tarife-heilmasseure-svs.pdf">SVS</a>. Im fertigen Tool kannst du die Beträge selbst ändern, wenn neue Tarife kommen.</p>
+ <h2>Rechnungen verschicken</h2><div class="card"><p style="margin:0">Unverschlüsselt per E-Mail geht nicht, auch nicht mit Einverständnis. Erlaubt sind: ausdrucken und übergeben, per Post, oder ein PDF mit Passwort, das du der Patientin persönlich sagst.</p></div>
+ <div class="row" style="margin-top:16px"><button class="btn" type="button" data-act="tarif">Tarife bearbeiten</button></div>`;
+
 /* Router */
 function route(){
   const h=(location.hash||'#heute').slice(1);const [r,id]=h.split(/-(.+)/);
@@ -363,7 +380,7 @@ function route(){
   if(r==='behandlung')initDraw();
   window.scrollTo(0,0);
 }
-addEventListener('hashchange',()=>{aktTab='beh';route()});
+addEventListener('hashchange',()=>{aktTab='beh';if($('#dlg').open)$('#dlg').close();route()});
 
 /* Zeichnen */
 function initDraw(){
@@ -400,7 +417,7 @@ function voCalc(){const k=$('#voK').value;$('#voBew').hidden=k!=='SVS';
   if(k==='ÖGK'){const miss=rows.filter(r=>TARIF.ÖGK[r[0]+'|'+r[1]]==null);const sum=rows.reduce((a,r)=>a+(TARIF.ÖGK[r[0]+'|'+r[1]]||0),0);
    $('#voHint').innerHTML=`<div><b>ÖGK-Zuschuss pro Termin: ${eur(sum)}</b><span>${miss.length?esc(miss.map(m=>m[0]+' '+m[1]+' Min').join(', '))+' gibt es so nicht in der ÖGK-Liste. ':''}Gleiche Leistung nur einmal pro Tag.</span></div>`}
   else if(k==='SVS')$('#voHint').innerHTML='<div><b>SVS braucht vorher eine Bewilligung</b><span>Beginn binnen 3 Monaten ab Bewilligung.</span></div>';
-  else if(k==='BVAEB')$('#voHint').innerHTML='<div><b>BVAEB zahlt nur die verordnete Dauer</b><span>Erster Termin binnen 1 Monat nach Verordnungsdatum. Unterschrift der Patientin auf der Rechnung.</span></div>';
+  else if(k==='BVAEB')$('#voHint').innerHTML='<div><b>BVAEB</b><span>Erster Termin binnen 1 Monat nach Verordnungsdatum. Unterschrift der Patientin auf der Rechnung.</span></div>';
   else $('#voHint').innerHTML='<div><b>Keine Kassenerstattung</b><span>Zahlt selbst oder reicht bei einer Zusatzversicherung ein.</span></div>';}
 $('#voK').onchange=voCalc;$('#voAdd').onclick=()=>{voRow(['Bindegewebsmassage',20,10]);voCalc()};
 $('#voForm').onsubmit=e=>{if(e.submitter&&e.submitter.value==='ok')toast('Im Entwurf wird nichts gespeichert.')};
@@ -412,7 +429,7 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab]');if(t){aktTab=t.dataset.tab;$('#view').innerHTML=V.akte(location.hash.split('-')[1]);return}
   const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
   if(k==='vo'){const p=pat(+a.dataset.p);$('#voFor').textContent='für '+name(p);$('#voK').value=p.kasse==='keine (privat)'?'ÖGK':p.kasse;$('#voL').innerHTML='';voRow();voRow(['Bindegewebsmassage',20,10]);voCalc();$('#dlg').showModal();return}
-  const msg={saveB:'Gespeichert (im Entwurf nur zum Ansehen). Zähler springt weiter.',pdf:'Im fertigen Tool öffnet sich hier das PDF.',mail:'Im fertigen Tool öffnet sich dein E-Mail-Programm mit dem PDF im Anhang.',manuell:'Hier öffnet sich ein kleines Formular für einen händischen Termin.',neuP:'Hier öffnet sich das Formular für eine neue Patientin.',klein:'Hier entsteht eine Kleinbetragsrechnung, wahlweise mit oder ohne Namen.'}[k];
+  const msg={saveB:'Gespeichert (im Entwurf nur zum Ansehen). Zähler springt weiter.',pdf:'Im fertigen Tool öffnet sich hier das PDF.',enc:'Das PDF wird mit einem Passwort verschlüsselt, das du der Patientin persönlich sagst. Nur so darf es per E-Mail raus.',manuell:'Hier öffnet sich ein kleines Formular für einen händischen Termin.',neuP:'Hier öffnet sich das Formular für eine neue Patientin.',tarif:'Hier änderst du die Beträge, wenn die Kassen neue Tarife veröffentlichen.',klein:'Hier entsteht eine Kleinbetragsrechnung, wahlweise mit oder ohne Namen.'}[k];
   if(msg)toast(msg);
 });
 $('#backup').onclick=()=>toast('Sicherung mit Passwort wird als Datei gespeichert, z. B. auf einem USB-Stick.');
