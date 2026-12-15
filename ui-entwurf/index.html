@@ -31,7 +31,7 @@
 /* Rechnung (Papier) */
 --paper:#ffffff;--paperink:#1b1b1b;--paperline:#dddddd;--paperframe:#333333;
 /* Körperschema */
---figline:light-dark(#2457b3,#8fb3f0);  /* Umrisslinien der Figur */
+--figline:light-dark(#1d2433,#e6e9ef);  /* Umrisslinien der Figur */
 --figfill:light-dark(#f7f9fc,#1d2530);  /* Fläche der Figur */
 --rot:#e5383b;     /* Schmerz */
 --blau:#2f6fde;    /* Schwellung */
@@ -106,8 +106,9 @@ td a,.hint a{color:inherit;font-weight:600}
 .facts label{flex-wrap:nowrap;color:var(--ink);font-size:16px}
 .facts b{display:block;color:var(--ink);font-size:16px;font-weight:600}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
-.tabs button{background:none;border:0;padding:12px 14px;font-weight:600;color:var(--mute);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button{flex:none;background:none;border:0;padding:12px 14px;font-weight:600;color:var(--mute);border-bottom:3px solid transparent;white-space:nowrap}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--side)}
+@media (max-width:700px){.tabs{flex-wrap:wrap;gap:0 2px;overflow:visible}.tabs button{padding:10px 10px}}
 details.beh{background:var(--pane);border-radius:14px;padding:4px 16px}
 details.beh summary{list-style:none;display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;cursor:pointer}
 details.beh summary::-webkit-details-marker{display:none}
