@@ -273,10 +273,10 @@ V.heute=()=>{
 };
 let filt='alle';
 V.patientinnen=()=>{
-  const fs=[['alle','Alle'],['lauf','Laufende Serie'],['ab','Abgeschlossen'],['offen','Rechnung offen']];
-  const status=p=>{const v=p.vo.find(v=>v.aktiv);if(v)return['lauf',`<span class="pill">${v.done} von ${v.leist[0][2]}</span>`];if(p.vo.length)return['ab','<span class="pill ok">abgeschlossen</span>'];return['ein','<span class="pill">Einzeltermine</span>']};
+  const fs=[['alle','Alle'],['lauf','Laufende Serie'],['ab','Abgeschlossen'],['offen','Rechnung offen'],['ein','Kundinnen']];
+  const status=p=>{const v=p.vo.find(v=>v.aktiv);if(v)return['lauf',`<span class="pill">${v.done} von ${v.leist[0][2]}</span>`];if(p.vo.length)return['ab','<span class="pill ok">abgeschlossen</span>'];return['ein','<span class="pill">Kundin</span>']};
   const rows=P.slice().sort((a,b)=>a.nn.localeCompare(b.nn,'de')).filter(p=>{const s=status(p)[0];return filt==='alle'||s===filt||(filt==='offen'&&p.id===1)});
-  return `<div class="spread"><div><h1>Patientinnen</h1><p class="sub">${P.length} Akten, nach Nachname sortiert</p></div><button class="btn pri" type="button" data-act="neuP">+ Neue Patientin</button></div>
+  return `<div class="spread"><div><h1>Patientinnen und Kundinnen</h1><p class="sub">${P.length} Akten, nach Nachname sortiert. Kundinnen kommen ohne Verordnung und bekommen normale Rechnungen.</p></div><button class="btn pri" type="button" data-act="neuP">+ Neue Patientin</button></div>
   <div class="search"><input id="q" placeholder="Suchen nach Name, SV-Nummer, Diagnose" aria-label="Suchen"><div class="chips">${fs.map(f=>`<button type="button" class="chip ${filt===f[0]?'on':''}" data-f="${f[0]}">${f[1]}</button>`).join('')}</div></div>
   <div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Kasse</th><th>Letzte Behandlung</th><th>Verordnung</th><th>Status</th></tr></thead><tbody>
   ${rows.map(p=>{const v=p.vo.find(v=>v.aktiv)||p.vo[p.vo.length-1];return `<tr><td><a href="#akte-${p.id}">${esc(p.nn+', '+p.vn)}</a></td><td>${esc(p.kasse)}</td><td>${p.beh[0]?fmtD(p.beh[0].d):'noch keine'}</td><td>${v?esc(voText(v)):'keine'}</td><td>${status(p)[1]}</td></tr>`}).join('')}
@@ -310,6 +310,7 @@ V.behandlung=id=>{
   ${v&&v.bew===false?`<div class="hint bad" style="margin-bottom:12px"><div><b>SVS-Bewilligung fehlt</b><span>Ohne Bewilligung erstattet die SVS nichts.</span></div></div>`:''}
   <div class="bar"><label>Datum <input type="date" value="2026-12-15" style="min-height:40px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg)"></label>
   ${lst?lst.map(l=>`<label><input type="checkbox" checked> ${esc(l)}</label>`).join(''):`<label>Leistung <select style="min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px"><option>Entspannungsmassage 50 Min, 70 €</option><option>Massage fürs Team 50 Min, 60 €</option><option>Heilmassage 50 Min ohne Verordnung, 70 €</option><option>Lymphdrainage 50 Min ohne Verordnung, 70 €</option></select></label>`}
+  <label>Preis <input type="number" value="70" step="1" aria-label="Preis in Euro" style="width:90px;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg)"> €</label>
   <span class="row" style="gap:8px">Zahlung <span class="seg" id="pay"><button type="button" class="on">Bankomat</button><button type="button">bar</button></span></span>
   <span class="pain">Schmerz <input type="range" min="0" max="10" value="4" id="pain" aria-label="Schmerz 0 bis 10"><b id="painV">4</b>/10</span></div>
   <div class="work">
@@ -453,7 +454,7 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab]');if(t){aktTab=t.dataset.tab;$('#view').innerHTML=V.akte(location.hash.split('-')[1]);return}
   const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
   if(k==='vo'){const p=pat(+a.dataset.p);$('#voFor').textContent='für '+name(p);$('#voK').value=p.kasse==='keine (privat)'?'ÖGK':p.kasse;$('#voL').innerHTML='';voRow();voRow(['Bindegewebsmassage',20,10]);voCalc();$('#dlg').showModal();return}
-  const msg={saveB:'Gespeichert (im Entwurf nur zum Ansehen). Zähler springt weiter.',pdf:'Im fertigen Tool öffnet sich hier das PDF.',enc:'Das PDF wird mit einem Passwort verschlüsselt, das du der Patientin persönlich sagst. Nur so darf es per E-Mail raus.',manuell:'Hier öffnet sich ein kleines Formular für einen händischen Termin.',neuP:'Hier öffnet sich das Formular für eine neue Patientin.',xlsx:'Im fertigen Tool lädt hier eine Excel-Datei mit allen Einnahmen, Ausgaben und Kennzahlen herunter.',ausg:'Hier öffnet sich ein Formular: Datum, Betrag, Kategorie, Foto vom Beleg.',tarif:'Hier änderst du die Beträge, wenn die Kassen neue Tarife veröffentlichen.',klein:'Hier entsteht eine Kleinbetragsrechnung, wahlweise mit oder ohne Namen.'}[k];
+  const msg={saveB:'Gespeichert (im Entwurf nur zum Ansehen). Zähler springt weiter.',pdf:'Im fertigen Tool öffnet sich hier das PDF.',enc:'Das PDF bekommt ein Passwort nach festem Muster (Vorschlag: MBERGER1234). Du sagst der Patientin das Muster einmal persönlich.',manuell:'Hier öffnet sich ein kleines Formular für einen händischen Termin.',neuP:'Hier öffnet sich das Formular für eine neue Patientin.',xlsx:'Im fertigen Tool lädt hier eine Excel-Datei mit allen Einnahmen, Ausgaben und Kennzahlen herunter.',ausg:'Hier öffnet sich ein Formular: Datum, Betrag, Kategorie, Foto vom Beleg.',tarif:'Hier änderst du die Beträge, wenn die Kassen neue Tarife veröffentlichen.',klein:'Hier entsteht eine Kleinbetragsrechnung, wahlweise mit oder ohne Namen.'}[k];
   if(msg)toast(msg);
 });
 $('#backup').onclick=()=>toast('Sicherung mit Passwort wird als Datei gespeichert, z. B. auf einem USB-Stick.');
