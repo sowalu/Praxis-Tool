@@ -1,9 +1,8 @@
 # Praxis-Tool Heilmassage
 
-Ein kleines Programm für eine Heilmassage-Praxis: Patientinnenakten, Verordnungen mit Zähler, Behandlungsdokumentation mit Körperschema, Sammelrechnungen und Jahresübersicht.
+Ein kleines Programm für eine Heilmassage-Praxis: Patientinnenakten, Verordnungen mit Zähler, Behandlungsdokumentation mit Körperschema und Sicherungen mit Passwort. Rechnungen, Termine aus Cal.com und Jahresübersicht folgen.
 
-- Läuft als HTML-App im Browser (Vivaldi oder ein anderer Chromium-Browser) unter Windows.
-- Die Daten liegen nur in einem Ordner auf dem eigenen PC, nie in diesem Repo.
-- `ui-entwurf/` enthält den klickbaren Entwurf der Oberfläche mit erfundenen Beispieldaten.
-
-Stand: Entwurf, noch nicht freigegeben.
+- Läuft als Web-App im Browser (z. B. Vivaldi oder ein anderer Chromium-Browser), am PC und am Handy.
+- Die Daten liegen nur im Browser des jeweiligen Geräts, nie in diesem Repo und nie auf einem Server.
+- „Sicherung speichern“ schreibt alle Daten verschlüsselt in eine Datei. „Sicherung laden“ führt eine Sicherung mit den vorhandenen Daten zusammen, so kommen Daten vom PC aufs Handy und zurück.
+- `index.html` und `app/` sind das Tool. `ui-entwurf/` ist der klickbare Entwurf der Oberfläche mit erfundenen Beispieldaten.

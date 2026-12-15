@@ -1,0 +1,212 @@
+// Datenkern ohne Browser-Abhängigkeiten. Läuft im Browser und in Node (Tests).
+//
+// Jeder Eintrag ist ein Datensatz { id, art, angelegt, fassungen: [{ id, zeit, daten }] }.
+// Eine Änderung ersetzt die Fassung; aufgehoben wird nur die jüngste.
+// Beim Zusammenführen gewinnt die jüngere Fassung (nach Zeit, bei Gleichstand nach Fassungs-ID).
+
+export const FORMAT_DATEN = 'praxis-tool-daten';
+export const VERSION_DATEN = 1;
+
+export const ARTEN = ['person', 'verordnung', 'behandlung', 'anamnese', 'termin'];
+
+export const neueId = () =>
+  (globalThis.crypto?.randomUUID?.() ??
+    'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+
+export const jetzt = () => new Date().toISOString();
+
+const fassungVergleich = (a, b) => (a.zeit < b.zeit ? -1 : a.zeit > b.zeit ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+export function neuerDatensatz(art, daten, zeit = jetzt()) {
+  if (!ARTEN.includes(art)) throw new Error('Unbekannte Art: ' + art);
+  return { id: neueId(), art, angelegt: zeit, fassungen: [{ id: neueId(), zeit, daten: kopie(daten) }] };
+}
+
+export function neueFassung(satz, daten, zeit = jetzt()) {
+  const s = kopie(satz);
+  s.angelegt = angelegtAm(satz);
+  s.fassungen = [{ id: neueId(), zeit, daten: kopie(daten) }];
+  return s;
+}
+
+const juengste = satz => satz.fassungen.reduce((best, x) => (fassungVergleich(x, best) > 0 ? x : best), satz.fassungen[0]);
+
+export const aktuell = satz => juengste(satz).daten;
+export const angelegtAm = satz => satz.angelegt || satz.fassungen.reduce((m, f) => (f.zeit < m ? f.zeit : m), satz.fassungen[0].zeit);
+export const geaendertAm = satz => juengste(satz).zeit;
+export const wurdeGeaendert = satz => geaendertAm(satz) !== angelegtAm(satz);
+
+export function kopie(x) {
+  return x === undefined ? undefined : JSON.parse(JSON.stringify(x));
+}
+
+// ---------- Prüfen ----------
+
+export function pruefeDatensatz(s) {
+  if (!s || typeof s !== 'object') return 'kein Objekt';
+  if (typeof s.id !== 'string' || !s.id) return 'id fehlt';
+  if (!ARTEN.includes(s.art)) return 'unbekannte Art';
+  if (!Array.isArray(s.fassungen) || !s.fassungen.length) return 'keine Fassungen';
+  for (const f of s.fassungen) {
+    if (typeof f.id !== 'string' || typeof f.zeit !== 'string' || !f.daten || typeof f.daten !== 'object') return 'Fassung unvollständig';
+  }
+  return null;
+}
+
+export function pruefePaket(p) {
+  if (!p || p.format !== FORMAT_DATEN) return 'Das ist keine Datei des Praxis-Tools.';
+  if (p.version > VERSION_DATEN) return 'Die Datei stammt aus einer neueren Fassung des Tools.';
+  if (!Array.isArray(p.datensaetze)) return 'Die Datei enthält keine Daten.';
+  for (const s of p.datensaetze) {
+    const f = pruefeDatensatz(s);
+    if (f) return 'Ein Eintrag ist beschädigt (' + f + ').';
+  }
+  return null;
+}
+
+export const paket = (datensaetze, zeit = jetzt()) => ({ format: FORMAT_DATEN, version: VERSION_DATEN, erstellt: zeit, datensaetze: kopie(datensaetze) });
+
+// ---------- Zusammenführen ----------
+// Vereinigt zwei Bestände. Einträge, die es nur auf einer Seite gibt, kommen dazu.
+// Gibt es einen Eintrag auf beiden Seiten, gilt die jüngere Fassung.
+
+export function zusammenfuehren(bestand, neu) {
+  const map = new Map(bestand.map(s => [s.id, kopie(s)]));
+  const bericht = { neu: 0, aktualisiert: 0, gleich: 0 };
+  for (const s of neu) {
+    const alt = map.get(s.id);
+    if (!alt) {
+      map.set(s.id, kopie(s));
+      bericht.neu++;
+      continue;
+    }
+    if (alt.art !== s.art) throw new Error('Gleiche ID mit verschiedener Art: ' + s.id);
+    if (fassungVergleich(juengste(s), juengste(alt)) > 0) {
+      map.set(s.id, { ...kopie(s), angelegt: angelegtAm(alt) < angelegtAm(s) ? angelegtAm(alt) : angelegtAm(s), fassungen: [kopie(juengste(s))] });
+      bericht.aktualisiert++;
+    } else bericht.gleich++;
+  }
+  return { datensaetze: [...map.values()], bericht };
+}
+
+// Gleiche Inhalte ergeben die gleiche Zeichenfolge, unabhängig von der Reihenfolge.
+export function fingerabdruck(datensaetze) {
+  const sortiert = [...datensaetze]
+    .map(s => ({ ...s, fassungen: [...s.fassungen].sort(fassungVergleich) }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return stabil(sortiert);
+}
+
+function stabil(x) {
+  if (Array.isArray(x)) return '[' + x.map(stabil).join(',') + ']';
+  if (x && typeof x === 'object') return '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + stabil(x[k])).join(',') + '}';
+  return JSON.stringify(x);
+}
+
+// ---------- Fachliche Auswertungen ----------
+
+export const gueltig = (datensaetze, art) => datensaetze.filter(s => s.art === art && !aktuell(s).storniert);
+
+export function behandlungenZu(datensaetze, verordnungId) {
+  return gueltig(datensaetze, 'behandlung').filter(s => aktuell(s).verordnungId === verordnungId);
+}
+
+// Gesamtzahl einer Serie: die größte Anzahl unter den verordneten Leistungen.
+export function serienLaenge(verordnung) {
+  const l = verordnung.leistungen || [];
+  return l.reduce((m, x) => Math.max(m, Math.floor(Number(x.anzahl) || 0)), 0);
+}
+
+// Zähler einer Verordnung. naechsteIstLetzte: die kommende Behandlung schließt die Serie ab.
+export function zaehler(datensaetze, verordnungSatz) {
+  const gesamt = serienLaenge(aktuell(verordnungSatz));
+  const gemacht = behandlungenZu(datensaetze, verordnungSatz.id).length;
+  return {
+    gemacht,
+    gesamt,
+    offen: Math.max(0, gesamt - gemacht),
+    naechsteIstLetzte: gesamt > 0 && gemacht === gesamt - 1,
+    fertig: gesamt > 0 && gemacht >= gesamt,
+    zuViele: gemacht > gesamt,
+  };
+}
+
+// Die Verordnung, auf die eine neue Behandlung gebucht wird: die älteste nicht fertige.
+export function laufendeVerordnung(datensaetze, personId) {
+  const vs = gueltig(datensaetze, 'verordnung')
+    .filter(s => aktuell(s).personId === personId)
+    .sort((a, b) => (aktuell(a).datum < aktuell(b).datum ? -1 : 1));
+  return vs.find(v => !zaehler(datensaetze, v).fertig) || null;
+}
+
+export function verordnungsText(v) {
+  return (v.leistungen || []).filter(l => l.wortlaut).map(l => `${l.anzahl} × ${l.wortlaut}`).join(', ');
+}
+
+// Leistungen, die bei einer Behandlung laut Verordnung erbracht werden (genau im Wortlaut).
+export const leistungenLautVerordnung = v => (v.leistungen || []).map(l => String(l.wortlaut || '').trim()).filter(Boolean);
+
+export const LEISTUNGEN_OHNE_VERORDNUNG = ['Massage, 50 Min.', 'Lymphdrainage, 50 Min.'];
+
+// Vorgabe für den Preis einer Behandlung, pro Behandlung änderbar.
+export const STANDARDPREIS_CENT = 7000;
+
+export const KASSEN = ['ÖGK', 'BVAEB', 'SVS', 'KFA', 'andere Kasse'];
+
+// Vorschlagslisten werden aus den vorhandenen Verordnungen gebildet.
+export function vorschlaege(datensaetze) {
+  const aerztinnen = new Set();
+  const wortlaute = new Set();
+  for (const s of gueltig(datensaetze, 'verordnung')) {
+    const v = aktuell(s);
+    if (v.aerztin) aerztinnen.add(v.aerztin.trim());
+    for (const l of v.leistungen || []) if (l.wortlaut) wortlaute.add(l.wortlaut.trim());
+  }
+  const sort = x => [...x].sort((a, b) => a.localeCompare(b, 'de'));
+  return { aerztinnen: sort(aerztinnen), wortlaute: sort(wortlaute) };
+}
+
+// ---------- Geld ----------
+// Beträge werden in Cent als ganze Zahlen gespeichert.
+
+export function euroZuCent(text) {
+  const t = String(text ?? '').trim().replace(/\s|€/g, '');
+  if (!t) return null;
+  if (!/^\d{1,6}([.,]\d{1,2})?$/.test(t)) return null;
+  const [e, c = ''] = t.split(/[.,]/);
+  return Number(e) * 100 + Number((c + '00').slice(0, 2));
+}
+
+export function centZuEuro(cent) {
+  if (cent == null) return '';
+  const neg = cent < 0;
+  const a = Math.abs(cent);
+  const e = Math.floor(a / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (neg ? '−' : '') + e + ',' + String(a % 100).padStart(2, '0') + ' €';
+}
+
+// ---------- Doku-Text ----------
+// Erlaubt nur Fettdruck, Listen und Zeilenumbrüche. Alles andere wird zu Text.
+
+export function bereinigeDoku(html) {
+  const erlaubt = { b: 'b', strong: 'b', ul: 'ul', ol: 'ul', li: 'li', br: 'br', div: 'div', p: 'div' };
+  let out = '';
+  const re = /<\s*(\/?)\s*([a-zA-Z0-9]+)[^>]*>|([^<]+)|(<)/g;
+  let m;
+  while ((m = re.exec(String(html ?? '')))) {
+    if (m[3] !== undefined) out += textSicher(dekodiere(m[3]));
+    else if (m[4] !== undefined) out += '&lt;';
+    else {
+      const tag = erlaubt[m[2].toLowerCase()];
+      if (!tag) continue;
+      if (tag === 'br') out += '<br>';
+      else out += m[1] ? `</${tag}>` : `<${tag}>`;
+    }
+  }
+  return out;
+}
+
+const dekodiere = s => s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+export const textSicher = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+export const dokuAlsText = html => dekodiere(String(html ?? '').replace(/<br>|<\/div>|<\/li>/g, '\n').replace(/<[^>]+>/g, '')).trim();

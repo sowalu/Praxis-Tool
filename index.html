@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Praxis-Tool</title>
+<link rel="stylesheet" href="app/stil.css">
+<script type="module" src="app/ansicht.js"></script>
+</head>
+<body>
+<div class="app">
+  <nav aria-label="Hauptmenü">
+    <div class="brand">Praxis-Tool<small>Heilmassage</small></div>
+    <a href="#heute" data-nav="heute">Heute</a>
+    <a href="#personen" data-nav="personen">Patientinnen</a>
+    <a href="#sicherung" data-nav="sicherung">Sicherung <span class="badge" id="sicherBadge" hidden>!</span></a>
+    <div class="foot" id="fuss"></div>
+  </nav>
+  <main id="inhalt"><p class="sample">Wird geladen …</p></main>
+</div>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript>Das Praxis-Tool braucht JavaScript.</noscript>
+</body>
+</html>
