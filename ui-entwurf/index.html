@@ -8,13 +8,36 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
+/* ===== FARBEN: Hier ist die Wurzel aller Farben. Nur die Hex-Zahl ändern. =====
+   light-dark(hell, dunkel): erste Farbe für hellen Modus, zweite für dunklen. */
 :root{color-scheme:light dark;
---bg:light-dark(#ffffff,#121617);--pane:light-dark(#f3f6f6,#1a2022);--line:light-dark(#dfe5e6,#2b3436);
---ink:light-dark(#152022,#e8eeee);--mute:light-dark(#5b6a6d,#9fb0b3);
---side:light-dark(#0e4a56,#0b3840);--sideink:#e9f4f5;--acc:#ffb020;--accink:#3a2600;
---ok:light-dark(#1f7a55,#5fd3a1);--warn:light-dark(#b25d00,#ffbf5c);--bad:light-dark(#c0262d,#ff7a7f);
---paper:#ffffff;--paperink:#1b1b1b;
---rot:#e5383b;--blau:#2f6fde;--lila:#8a4fd1;--grau:#7a7f85;--gruen:#2f9e6b}
+/* Grundflächen */
+--bg:light-dark(#ffffff,#121617);       /* Hintergrund */
+--pane:light-dark(#f3f6f6,#1a2022);     /* Karten und Felder */
+--line:light-dark(#dfe5e6,#2b3436);     /* Linien */
+--ink:light-dark(#152022,#e8eeee);      /* Text */
+--mute:light-dark(#5b6a6d,#9fb0b3);     /* leiser Text */
+/* Seitenleiste und Knöpfe */
+--side:light-dark(#0e4a56,#0b3840);     /* Seitenleiste, Hauptknopf */
+--sideink:#e9f4f5;                      /* Text in der Seitenleiste */
+--onside:#ffffff;                       /* Text auf Hauptknopf */
+--counter:light-dark(#0e4a56,#4fb3c4);  /* erledigte Behandlungen im Zähler */
+--acc:#ffb020;                          /* Akzent, Hinweise */
+--accink:#3a2600;                       /* Text auf Akzent */
+/* Status */
+--ok:light-dark(#1f7a55,#5fd3a1);
+--warn:light-dark(#b25d00,#ffbf5c);
+--bad:light-dark(#c0262d,#ff7a7f);
+/* Rechnung (Papier) */
+--paper:#ffffff;--paperink:#1b1b1b;--paperline:#dddddd;--paperframe:#333333;
+/* Körperschema */
+--rot:#e5383b;     /* Schmerz */
+--blau:#2f6fde;    /* Schwellung */
+--lila:#8a4fd1;    /* Verspannung */
+--grau:#7a7f85;    /* Taubheit */
+--gruen:#2f9e6b    /* Narbe */
+}
+/* ===== Ende Farben ===== */
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -40,7 +63,7 @@ h2{font-size:20px;margin:28px 0 10px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .spread{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end}
 .btn{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 16px;min-height:44px;font-weight:600}
-.btn.pri{background:var(--side);color:#fff;border-color:var(--side)}
+.btn.pri{background:var(--side);color:var(--onside);border-color:var(--side)}
 .btn.acc{background:var(--acc);color:var(--accink);border-color:var(--acc)}
 .btn.sm{min-height:36px;padding:6px 12px;font-size:15px}
 .grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px}
@@ -59,9 +82,7 @@ h2{font-size:20px;margin:28px 0 10px}
 .hint span{font-size:14px;color:var(--mute)}
 .counter{display:flex;gap:3px}
 .counter i{width:14px;height:14px;border-radius:4px;background:var(--line)}
-.counter i.d{background:var(--side)}
-:root[data-theme=dark] .counter i.d{background:#4fb3c4}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .counter i.d{background:#4fb3c4}}
+.counter i.d{background:var(--counter)}
 .counter i.nx{background:var(--acc)}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -76,7 +97,7 @@ td a,.hint a{color:inherit;font-weight:600}
 .search input{flex:1 1 220px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);font-size:16px}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{border:1px solid var(--line);background:var(--bg);border-radius:20px;padding:6px 14px;min-height:40px;font-weight:500}
-.chip.on{background:var(--side);color:#fff;border-color:var(--side)}
+.chip.on{background:var(--side);color:var(--onside);border-color:var(--side)}
 .head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start;background:var(--pane);border-radius:16px;padding:18px 20px;margin-bottom:16px}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 20px;margin-top:10px}
 .facts div{font-size:14px;color:var(--mute)}
@@ -98,7 +119,7 @@ details.beh summary::-webkit-details-marker{display:none}
 .bar input[type=checkbox]{width:20px;height:20px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{border:0;background:var(--bg);padding:8px 16px;min-height:40px;font-weight:600}
-.seg button.on{background:var(--side);color:#fff}
+.seg button.on{background:var(--side);color:var(--onside)}
 .pain{display:flex;gap:8px;align-items:center}
 .pain input{width:150px}
 .work{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
@@ -123,12 +144,12 @@ details.beh summary::-webkit-details-marker{display:none}
 .paper{background:var(--paper);color:var(--paperink);border-radius:6px;box-shadow:0 6px 30px rgba(0,0,0,.15);padding:clamp(18px,4vw,48px);max-width:760px;font-size:15px;color-scheme:light}
 .paper h3{margin:0;font-size:24px}
 .paper .two{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:24px 0}
-.paper table td,.paper table th{border-color:#ddd;color:#1b1b1b}
+.paper table td,.paper table th{border-color:var(--paperline);color:var(--paperink)}
 .paper .tot td{font-weight:700;border-bottom:0}
 .paper .note{font-size:14px;margin-top:16px}
 .paper .sig{margin-top:40px;display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:end}
-.paper .sig div{border-top:1px solid #333;padding-top:6px;font-size:13px}
-.paper .stamp{border:1.5px solid #333;padding:10px 12px;font-size:13px;line-height:1.4}
+.paper .sig div{border-top:1px solid var(--paperframe);padding-top:6px;font-size:13px}
+.paper .stamp{border:1.5px solid var(--paperframe);padding:10px 12px;font-size:13px;line-height:1.4}
 /* Jahr */
 .months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end;height:220px;padding-top:10px}
 .months div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:13px;color:var(--mute);gap:4px}
@@ -178,7 +199,7 @@ dialog::backdrop{background:rgba(10,20,22,.5)}
   <div class="form">
     <label>Kasse<select id="voK"><option>ÖGK</option><option>BVAEB</option><option>SVS</option><option>KFA</option><option>keine (privat)</option></select></label>
     <label>Datum der Verordnung<input id="voD" type="date"></label>
-    <label class="w">Verordnende Ärztin<input id="voA" placeholder="z. B. Dr. Anna Lehner"></label>
+    <label class="w">Verordnende Ärztin<input id="voA" list="aerztinnen" placeholder="Tippen oder aus der Liste wählen"><datalist id="aerztinnen"><option value="Dr. Anna Lehner"><option value="Dr. Paul Hofer"></datalist><span style="font-weight:400">Das Tool merkt sich jede Ärztin, die du einmal eingetragen hast.</span></label>
     <label class="w">Diagnose (wie auf der Verordnung)<textarea id="voDi" rows="2"></textarea></label>
     <div class="w">
       <div class="lrow" style="font-size:14px;color:var(--mute);font-weight:600"><span>Leistung</span><span>Minuten</span><span>Anzahl</span><span></span></div>
@@ -334,17 +355,17 @@ V.rechnungen=()=>`<div class="spread"><div><h1>Rechnungen</h1><p class="sub">For
 V.sammelrechnung=id=>{
   const p=pat(+id);const v=p.vo[0];const n=v.leist[0][2];
   const days=['2026-11-26','2026-11-28','2026-12-01','2026-12-02','2026-12-04','2026-12-09','2026-12-11','2026-12-15','2026-11-24','2026-11-25'].slice(0,n).sort();
-  const lines=days.map((d,i)=>[d,voText({leist:v.leist.map(l=>[l[0],l[1],1])}).replace(/1× /g,''),i%2?'bar':'Bankomat']);
+  const lines=days.map((d,i)=>[d,v.leist.map(l=>`${l[0]} ${l[1]} Minuten`).join(' + '),i%2?'bar':'Bankomat']);
   return `<p class="sample" style="margin:0 0 8px"><a href="#akte-${p.id}" style="color:inherit">${esc(name(p))}</a> / Sammelrechnung</p>
   <div class="spread" style="margin-bottom:16px"><h1>Sammelrechnung</h1><span class="row"><button class="btn" type="button" data-act="enc">PDF mit Passwort</button><button class="btn pri" type="button" data-act="pdf">Drucken</button></span></div>
   <article class="paper">
    <div class="spread"><div><h3>Honorarnote Nr. 2026-043</h3>Weiz, 15.12.2026</div><div class="stamp"><b>Vorname Nachname</b><br>Heilmasseur<br>Praxisstraße 1, 8160 Weiz<br>Tel. 0664 555 0100</div></div>
    <div class="two"><div><b>Patientin</b><br>${esc(name(p))}<br>${esc(p.adr)}<br>geb. ${p.geb}<br>SV-Nr. ${p.sv} · ${esc(p.kasse)}</div>
-   <div><b>Ärztliche Verordnung</b><br>vom ${fmtD(v.datum)}, ${esc(v.aerztin)}<br>${esc(voText(v))}<br>Diagnose: ${esc(v.diag)}</div></div>
+   <div><b>Ärztliche Verordnung</b><br>vom ${fmtD(v.datum)}, ${esc(v.aerztin)}<br>${esc(v.leist.map(l=>`${l[2]}× ${l[0]} ${l[1]} Minuten`).join(', '))}<br>Diagnose: ${esc(v.diag)}</div></div>
    <div class="scroll"><table><thead><tr><th>Datum</th><th>Leistung</th><th>Zahlung</th><th style="text-align:right">Betrag</th></tr></thead><tbody>
    ${lines.map(l=>`<tr><td>${fmtD(l[0])}</td><td>${esc(l[1])}</td><td>${l[2]}</td><td style="text-align:right">${eur(70)}</td></tr>`).join('')}
    <tr class="tot"><td colspan="3">Summe, ${n} Behandlungen</td><td style="text-align:right">${eur(70*n)}</td></tr></tbody></table></div>
-   <p class="note">Betrag dankend erhalten (Einzelbelege laut Registrierkasse).<br>Umsatzsteuerfrei gemäß § 6 Abs. 1 Z 19 UStG.</p>
+   <p class="note">Betrag dankend erhalten.<br>Umsatzsteuerfrei gemäß § 6 Abs. 1 Z 19 UStG.</p>
    <div class="sig"><div>Unterschrift Heilmasseur</div><div>${p.kasse==='BVAEB'?'Bestätigung Patientin':'&nbsp;'}</div></div>
   </article><p class="sample">Beispieldaten, erfunden. Text und Aufbau der Rechnung prüfen wir vor dem Bauen noch einmal.</p>`;
 };
