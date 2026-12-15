@@ -1,0 +1,17 @@
+# Patientinnendaten und Sicherungen gehören nie ins Repo
+daten/
+data/
+sicherungen/
+backup*/
+*.praxis
+*.praxisbackup
+*.sqlite
+*.sqlite3
+*.db
+*.json.enc
+*.bak
+patient*/
+verordnungen/
+rechnungen/
+*.pdf
+.env
