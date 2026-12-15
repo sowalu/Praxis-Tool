@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Praxis-Tool UI-Entwurf</title>
-<meta name="claude:search" content="Klickbarer Oberflächen-Entwurf für ein Praxisprogramm einer Heilmassage-Praxis. Man klickt sich durch Reiter für Tagesübersicht, Patientinnenakten, Behandlungsdokumentation mit Körperschema zum Einzeichnen, Rechnungen und Jahresübersicht. Ruhige Oberfläche mit petrolfarbener Seitenleiste. Mit erfundenen Beispieldaten, ähnlich einer Praxissoftware.">
+<meta name="claude:search" content="Klickbarer Oberflächen-Entwurf für ein Praxisprogramm einer Heilmassage-Praxis. Man klickt sich durch Reiter für Tagesübersicht, Patientinnenakten, Behandlungsdokumentation mit Körperschema zum Einzeichnen, Rechnungen, Ausgaben, Jahresabrechnung mit Steuerkennzahlen und Kassen-Info. Ruhige Oberfläche mit petrolfarbener Seitenleiste. Mit erfundenen Beispieldaten, ähnlich einer Praxissoftware.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -163,7 +163,8 @@ dialog::backdrop{background:rgba(10,20,22,.5)}
   <a href="#heute" data-r="heute">Heute <span class="badge" id="nbH">3</span></a>
   <a href="#patientinnen" data-r="patientinnen">Patientinnen</a>
   <a href="#rechnungen" data-r="rechnungen">Rechnungen <span class="badge">1</span></a>
-  <a href="#jahr" data-r="jahr">Jahresübersicht</a>
+  <a href="#ausgaben" data-r="ausgaben">Ausgaben</a>
+  <a href="#jahr" data-r="jahr">Jahresabrechnung</a>
   <a href="#info" data-r="info">Kassen-Info</a>
   <div class="foot">Letzte Sicherung: gestern, 18:02<br>Datenordner: Dokumente\Praxis
     <button type="button" id="backup">Sicherung jetzt erstellen</button></div>
@@ -228,7 +229,7 @@ const TODAY=[
  {t:'09:00',p:1,src:'Cal.com',h:{k:'',b:'Behandlung 10 von 10',s:'Sammelrechnung heute übergeben, sie ist schon vorbereitet.'}},
  {t:'10:30',p:2,src:'Cal.com',h:{k:'',b:'BVAEB: Unterschrift auf der Rechnung',s:'Die Patientin bestätigt die Behandlungen am Serienende mit ihrer Unterschrift.'}},
  {t:'13:00',p:3,src:'Cal.com',h:{k:'bad',b:'SVS-Bewilligung fehlt',s:'Ohne Bewilligung bekommt sie nichts zurück. Vor der Behandlung ansprechen.'}},
- {t:'15:30',p:5,src:'händisch',h:{k:'ok',b:'Einzeltermin ohne Verordnung',s:'Kleinbetragsrechnung, Kleinunternehmer-Hinweis.'}}
+ {t:'15:30',p:5,src:'händisch',h:{k:'ok',b:'Entspannungsmassage, ohne Verordnung',s:'Kleinbetragsrechnung, Kleinunternehmer-Hinweis.'}}
 ];
 const RECH=[
  {nr:'2026-041',d:'2026-11-20',p:4,art:'Sammelrechnung',betrag:490,st:'übergeben'},
@@ -259,7 +260,7 @@ V.heute=()=>{
   <div class="grid2"><section><h2 style="margin-top:0">Termine</h2><div class="list">
   ${TODAY.map(x=>{const p=pat(x.p);const v=p.vo.find(v=>v.aktiv);const tot=v?v.leist[0][2]:0;
    return `<a class="term" href="#behandlung-${p.id}"><span class="t">${x.t}</span><span><span class="n">${esc(name(p))}</span> <span class="src">${x.src}</span><br>
-   <span class="m">${v?esc(p.kasse+' · '+voText(v)):'Einzeltermin, 50 Min Heilmassage'}</span>
+   <span class="m">${v?esc(p.kasse+' · '+voText(v)):'Entspannungsmassage 50 Min, 70 €'}</span>
    ${v?`<span class="row" style="margin-top:6px">${counter(v.done,tot)}<span class="m">${v.done} von ${tot}</span></span>`:''}</span>
    <span class="btn sm pri">Behandeln</span></a>
    <div class="hint ${x.h.k}" style="margin:-4px 0 6px 78px"><div><b>${esc(x.h.b)}</b><span>${esc(x.h.s)}</span></div></div>`}).join('')}
@@ -302,13 +303,13 @@ let strokes=[],undo=[],col='rot',wid=10,erase=false,showPrev=true,curP=null;
 V.behandlung=id=>{
   const p=pat(+id);curP=p;strokes=[];
   const v=p.vo.find(v=>v.aktiv);const nr=v?v.done+1:0;const tot=v?v.leist[0][2]:0;
-  const lst=v?v.leist.map(l=>`${KUERZEL[l[0]]} ${l[1]}`):['Heilmassage 50 Min (ohne Verordnung)'];
+  const lst=v?v.leist.map(l=>`${KUERZEL[l[0]]} ${l[1]}`):null;
   return `<p class="sample" style="margin:0 0 8px"><a href="#akte-${p.id}" style="color:inherit">${esc(name(p))}</a> / Neue Behandlung</p>
   <div class="spread"><div><h1>${esc(name(p))}</h1><p class="sub">${v?`Behandlung ${nr} von ${tot} · ${esc(p.kasse)} · ${esc(v.diag)}`:'Einzeltermin ohne Verordnung'}</p></div>${v?`<span class="row">${counter(v.done,tot)}</span>`:''}</div>
   ${v&&nr===tot?`<div class="hint" style="margin-bottom:12px"><div><b>Letzte Behandlung der Serie</b><span>Nach dem Speichern ist die Sammelrechnung fertig zum Übergeben.</span></div></div>`:''}
   ${v&&v.bew===false?`<div class="hint bad" style="margin-bottom:12px"><div><b>SVS-Bewilligung fehlt</b><span>Ohne Bewilligung erstattet die SVS nichts.</span></div></div>`:''}
   <div class="bar"><label>Datum <input type="date" value="2026-12-15" style="min-height:40px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg)"></label>
-  ${lst.map(l=>`<label><input type="checkbox" checked> ${esc(l)}</label>`).join('')}
+  ${lst?lst.map(l=>`<label><input type="checkbox" checked> ${esc(l)}</label>`).join(''):`<label>Leistung <select style="min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px"><option>Entspannungsmassage 50 Min, 70 €</option><option>Massage fürs Team 50 Min, 60 €</option><option>Heilmassage 50 Min ohne Verordnung, 70 €</option><option>Lymphdrainage 50 Min ohne Verordnung, 70 €</option></select></label>`}
   <span class="row" style="gap:8px">Zahlung <span class="seg" id="pay"><button type="button" class="on">Bankomat</button><button type="button">bar</button></span></span>
   <span class="pain">Schmerz <input type="range" min="0" max="10" value="4" id="pain" aria-label="Schmerz 0 bis 10"><b id="painV">4</b>/10</span></div>
   <div class="work">
@@ -346,15 +347,38 @@ V.sammelrechnung=id=>{
    <div class="sig"><div>Unterschrift Heilmasseur</div><div>${p.kasse==='BVAEB'?'Bestätigung Patientin':'&nbsp;'}</div></div>
   </article><p class="sample">Beispieldaten, erfunden. Text und Aufbau der Rechnung prüfen wir vor dem Bauen noch einmal.</p>`;
 };
+const AUS=[
+ ['2026-12-01','Miete Praxisraum Dezember','Miete, Pacht, Leasing','9180',250],
+ ['2026-11-28','Massageöl und Lymphcreme','Waren, Hilfsstoffe','9100',64.90],
+ ['2026-11-15','SVS-Beitrag 4. Quartal','Eigene Pflichtversicherung','9225',512.40],
+ ['2026-11-10','Fortbildung Lymphdrainage','Übrige Betriebsausgaben','9230',180],
+ ['2026-11-03','Kilometergeld Hausbesuche Oktober','Reise- und Fahrtspesen','9160',41.86],
+ ['2026-10-20','Registrierkassen-App, Jahreslizenz','Übrige Betriebsausgaben','9230',119]];
+V.ausgaben=()=>`<div class="spread"><div><h1>Ausgaben</h1><p class="sub">Jede Ausgabe bekommt eine Kategorie. Daraus entstehen die Kennzahlen für die Steuererklärung.</p></div><button class="btn pri" type="button" data-act="ausg">+ Ausgabe eintragen</button></div>
+ <div class="scroll"><table class="stack"><thead><tr><th>Datum</th><th>Wofür</th><th>Kategorie</th><th>Kennzahl</th><th style="text-align:right">Betrag</th><th>Beleg</th></tr></thead><tbody>
+ ${AUS.map(a=>`<tr><td>${fmtD(a[0])}</td><td>${esc(a[1])}</td><td>${esc(a[2])}</td><td>${a[3]}</td><td style="text-align:right">${eur(a[4])}</td><td><span class="pill">Foto</span></td></tr>`).join('')}
+ </tbody></table></div><p class="sample">Beispieldaten, erfunden. Wiederkehrende Ausgaben wie die Miete trägt das Tool jeden Monat von selbst ein, du bestätigst sie nur.</p>`;
 V.jahr=()=>{const sum=MON.reduce((a,b)=>a+b,0);const max=Math.max(...MON);
- return `<h1>Jahresübersicht 2026</h1><p class="sub">Einnahmen pro Monat, vor allen Kosten</p>
- <div class="kpis"><div class="card"><span class="sample">Umsatz 2026</span><div class="big">${eur(sum)}</div></div>
- <div class="card"><span class="sample">Behandlungen</span><div class="big">${Math.round(sum/70)}</div></div>
- <div class="card"><span class="sample">Registrierkassengrenze 15.000 €</span><div class="meter"><i style="width:${Math.min(100,sum/150)}%"></i></div><span class="sample">überschritten im Juli</span></div></div>
+ const kz=[['9040','Erlöse aus Leistungen',sum],['9100','Waren, Hilfsstoffe (Öle, Tücher)',612.30],['9130','Abschreibungen (Massageliege)',240],['9160','Reise- und Fahrtspesen',396.20],['9180','Miete, Pacht, Leasing',3000],['9225','Eigene Pflichtversicherung (SVS)',2049.60],['9230','Übrige Betriebsausgaben',884]];
+ const aus=kz.slice(1).reduce((a,k)=>a+k[2],0);const vorl=sum-aus;const gfb=Math.min(vorl,33000)*0.15;
+ const svs=2049.60;const p45=Math.min(sum*0.45,24750);const p20=Math.min(sum*0.20,11000);
+ const g45=sum-p45-svs;const g20=sum-p20-svs;
+ return `<div class="spread"><div><h1>Jahresabrechnung 2026</h1><p class="sub">Alle Zahlen für die Steuererklärung an einem Ort</p></div><span class="row"><span class="pill ok">Rechnung geprüft</span><button class="btn pri" type="button" data-act="xlsx">Excel-Export</button></span></div>
+ <div class="kpis"><div class="card"><span class="sample">Einnahmen 2026</span><div class="big">${eur(sum)}</div></div>
+ <div class="card"><span class="sample">Ausgaben 2026</span><div class="big">${eur(aus)}</div></div>
+ <div class="card"><span class="sample">Gewinn vor Freibetrag</span><div class="big">${eur(vorl)}</div></div></div>
  <div class="card" style="margin-top:16px"><div class="months">${MON.map((m,i)=>`<div><span>${Math.round(m/100)/10}k</span><i style="height:${m/max*85}%"></i>${['J','F','M','A','M','J','J','A','S','O','N','D'][i]}</div>`).join('')}</div></div>
- <h2>Nach Leistung</h2><div class="scroll"><table><thead><tr><th>Leistung</th><th>Anzahl</th><th>Umsatz</th></tr></thead><tbody><tr><td>Heilmassage (mit Verordnung)</td><td>142</td><td>${eur(9940)}</td></tr><tr><td>Lymphdrainage (mit Verordnung)</td><td>38</td><td>${eur(2660)}</td></tr><tr><td>Massage ohne Verordnung</td><td>40</td><td>${eur(2800)}</td></tr></tbody></table></div>
- <div class="row" style="margin-top:16px"><button class="btn" type="button" data-act="pdf">Für die Steuer als PDF</button><button class="btn" type="button" data-act="pdf">Als Tabelle (CSV)</button></div><p class="sample">Beispielzahlen, erfunden.</p>`;};
-
+ <h2>Einnahmen nach Leistung</h2><div class="scroll"><table class="stack"><thead><tr><th>Leistung</th><th>Umsatzsteuer</th><th>Anzahl</th><th style="text-align:right">Umsatz</th></tr></thead><tbody>
+ ${[['Heilmassage mit Verordnung','befreit, Heilbehandlung',142,9940],['Lymphdrainage mit Verordnung','befreit, Heilbehandlung',38,2660],['Entspannungsmassage','Kleinunternehmer',30,2100],['Massage fürs Team','Kleinunternehmer',14,840]].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td style="text-align:right">${eur(r[3])}</td></tr>`).join('')}
+ </tbody></table></div>
+ <p class="sample">Für die Kleinunternehmergrenze von 55.000 € zählen nur die Massagen ohne Verordnung: ${eur(2940)}.</p>
+ <h2>Formular E1a: diese Zahlen trägst du ein</h2><div class="scroll"><table><thead><tr><th>Kennzahl</th><th>Bezeichnung</th><th style="text-align:right">Betrag</th></tr></thead><tbody>
+ ${kz.map(k=>`<tr><td><b>${k[0]}</b></td><td>${k[1]}</td><td style="text-align:right">${eur(k[2])}</td></tr>`).join('')}
+ <tr><td></td><td><b>Gewinn vor Gewinnfreibetrag</b></td><td style="text-align:right"><b>${eur(vorl)}</b></td></tr>
+ <tr><td></td><td>Grundfreibetrag 15 % (rechnet FinanzOnline selbst)</td><td style="text-align:right">${eur(gfb)}</td></tr></tbody></table></div>
+ <h2>Vergleich: Pauschalierung statt Ausgaben</h2><div class="grid2"><div class="card"><b>Mit allen Ausgaben (E1a)</b><div class="big" style="margin-top:6px">${eur(vorl)}</div><span class="sample">Gewinn vor Freibetrag</span></div>
+ <div class="card"><b>Kleinunternehmer-Pauschalierung (E1a-K)</b><p style="margin:6px 0">45 %: Gewinn <b>${eur(g45)}</b><br>20 %: Gewinn <b>${eur(g20)}</b></p><span class="sample">Pauschale plus SVS-Beiträge. Ob für dich 45 % oder 20 % gilt, klären wir mit der Steuerberaterin.</span></div></div>
+ <p class="sample">Beispielzahlen, erfunden. Kennzahlen laut Formular E1a des BMF, vor der Abgabe für das jeweilige Jahr prüfen.</p>`;};
 V.info=()=>`<h1>Kassen-Info</h1><p class="sub">Zum Nachschauen: was auf die Verordnung gehört und was die Kassen zurückzahlen</p>
  <div class="grid2"><section class="card"><h2 style="margin-top:0">Verordnung mit dem höchsten ÖGK-Zuschuss</h2>
  <p style="font-size:20px;margin:0 0 8px"><b>10× Heilmassage 20 Min + 10× Bindegewebsmassage 20 Min</b></p>
@@ -368,7 +392,7 @@ V.info=()=>`<h1>Kassen-Info</h1><p class="sub">Zum Nachschauen: was auf die Vero
  ${[['Heilmassage 10 Min','5,40 €','5,70 €','–'],['Heilmassage 20 Min','10,60 €','11,20 €','5,31 € (15–20 Min)'],['Bindegewebsmassage','4,80 € (20 Min)','5,30 €','unklar'],['Lymphdrainage 30 Min','11,20 €','11,90 €','9,29 €'],['Lymphdrainage 45 Min','16,90 €','17,70 €','–'],['Lymphdrainage 50 Min','–','–','15,47 €'],['Fango 20 Min','2,50 €','2,80 €','5,75 €']].map(r=>`<tr>${r.map((c,i)=>i?`<td>${c}</td>`:`<td><b>${c}</b></td>`).join('')}</tr>`).join('')}
  </tbody></table></div>
  <p class="sample">Stand: ÖGK und BVAEB Jänner 2026, SVS Jänner 2025. Quelle: Tariflisten der WKO für <a href="https://www.wko.at/oe/gewerbe-handwerk/fusspfleger-kosmetiker-masseure/tarife-heilmasseure-oegk.pdf">ÖGK</a>, <a href="https://www.wko.at/oe/gewerbe-handwerk/fusspfleger-kosmetiker-masseure/tarife-heilmasseure-bvaeb.pdf">BVAEB</a> und <a href="https://wko.at/oe/gewerbe-handwerk/fusspfleger-kosmetiker-masseure/tarife-heilmasseure-svs.pdf">SVS</a>. Im fertigen Tool kannst du die Beträge selbst ändern, wenn neue Tarife kommen.</p>
- <h2>Rechnungen verschicken</h2><div class="card"><p style="margin:0">Unverschlüsselt per E-Mail geht nicht, auch nicht mit Einverständnis. Erlaubt sind: ausdrucken und übergeben, per Post, oder ein PDF mit Passwort, das du der Patientin persönlich sagst.</p></div>
+ <h2>Rechnungen verschicken</h2><div class="card"><p style="margin:0">Unverschlüsselt per E-Mail geht nicht, auch nicht mit Einverständnis. Normalfall: ausdrucken und übergeben. Die Patientin kann das Papier abfotografieren und in der ÖGK-App hochladen. Für Leute, die es digital wollen: PDF mit Passwort, das du persönlich sagst.</p></div>
  <div class="row" style="margin-top:16px"><button class="btn" type="button" data-act="tarif">Tarife bearbeiten</button></div>`;
 
 /* Router */
@@ -429,7 +453,7 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab]');if(t){aktTab=t.dataset.tab;$('#view').innerHTML=V.akte(location.hash.split('-')[1]);return}
   const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
   if(k==='vo'){const p=pat(+a.dataset.p);$('#voFor').textContent='für '+name(p);$('#voK').value=p.kasse==='keine (privat)'?'ÖGK':p.kasse;$('#voL').innerHTML='';voRow();voRow(['Bindegewebsmassage',20,10]);voCalc();$('#dlg').showModal();return}
-  const msg={saveB:'Gespeichert (im Entwurf nur zum Ansehen). Zähler springt weiter.',pdf:'Im fertigen Tool öffnet sich hier das PDF.',enc:'Das PDF wird mit einem Passwort verschlüsselt, das du der Patientin persönlich sagst. Nur so darf es per E-Mail raus.',manuell:'Hier öffnet sich ein kleines Formular für einen händischen Termin.',neuP:'Hier öffnet sich das Formular für eine neue Patientin.',tarif:'Hier änderst du die Beträge, wenn die Kassen neue Tarife veröffentlichen.',klein:'Hier entsteht eine Kleinbetragsrechnung, wahlweise mit oder ohne Namen.'}[k];
+  const msg={saveB:'Gespeichert (im Entwurf nur zum Ansehen). Zähler springt weiter.',pdf:'Im fertigen Tool öffnet sich hier das PDF.',enc:'Das PDF wird mit einem Passwort verschlüsselt, das du der Patientin persönlich sagst. Nur so darf es per E-Mail raus.',manuell:'Hier öffnet sich ein kleines Formular für einen händischen Termin.',neuP:'Hier öffnet sich das Formular für eine neue Patientin.',xlsx:'Im fertigen Tool lädt hier eine Excel-Datei mit allen Einnahmen, Ausgaben und Kennzahlen herunter.',ausg:'Hier öffnet sich ein Formular: Datum, Betrag, Kategorie, Foto vom Beleg.',tarif:'Hier änderst du die Beträge, wenn die Kassen neue Tarife veröffentlichen.',klein:'Hier entsteht eine Kleinbetragsrechnung, wahlweise mit oder ohne Namen.'}[k];
   if(msg)toast(msg);
 });
 $('#backup').onclick=()=>toast('Sicherung mit Passwort wird als Datei gespeichert, z. B. auf einem USB-Stick.');
