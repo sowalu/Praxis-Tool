@@ -208,7 +208,7 @@ dialog::backdrop{background:rgba(10,20,22,.5)}
   <div class="form">
     <label>Kasse<select id="voK"><option>ÖGK</option><option>BVAEB</option><option>SVS</option><option>KFA</option><option>keine (privat)</option></select></label>
     <label>Datum der Verordnung<input id="voD" type="date"></label>
-    <label class="w">Verordnende Ärztin<input id="voA" list="aerztinnen" placeholder="Tippen oder aus der Liste wählen"><datalist id="aerztinnen"><option value="Dr. Anna Lehner"><option value="Dr. Paul Hofer"></datalist><span style="font-weight:400">Ärztinnen und Wortlaute der Leistungen merkt sich das Tool, sobald du sie einmal eingetragen hast.</span></label>
+    <label class="w">Verordnende Ärztin<input id="voA" list="aerztinnen" placeholder="Tippen oder aus der Liste wählen"><datalist id="aerztinnen"><option value="Dr.in Ilse Irgendwer"><option value="Dr.in Jana Jedermann"></datalist><span style="font-weight:400">Ärztinnen und Wortlaute der Leistungen merkt sich das Tool, sobald du sie einmal eingetragen hast.</span></label>
     <label class="w">Diagnose (wie auf der Verordnung)<textarea id="voDi" rows="2"></textarea></label>
     <div class="w">
       <div class="lrow" style="font-size:14px;color:var(--mute);font-weight:600"><span>Leistung, genau wie auf der Verordnung</span><span>Anzahl</span><span></span></div><datalist id="wortlaute"></datalist>
@@ -237,23 +237,23 @@ const colv=k=>getComputedStyle(document.documentElement).getPropertyValue('--'+k
 const st=(fig,c,pts,w=10)=>({fig,c,w,pts});
 const lineP=(x1,y1,x2,y2,n=8)=>Array.from({length:n},(_,i)=>[x1+(x2-x1)*i/(n-1),y1+(y2-y1)*i/(n-1)]);
 const P=[
- {id:1,vn:'Martina',nn:'Berger',geb:'12.03.1968',sv:'1234 120368',kasse:'ÖGK',adr:'Musterweg 4, 8160 Weiz',tel:'0664 555 0101',mail:'m.berger@example.at',
+ {id:1,vn:'Anna',nn:'Beispiel',geb:'12.03.1971',sv:'9999 120371',kasse:'ÖGK',adr:'Musterweg 4, 8160 Weiz',tel:'0664 555 0101',mail:'m.berger@example.at',
   anam:['Bluthochdruck (eingestellt)'],
-  vo:[{id:11,datum:'2026-11-24',aerztin:'Dr. Anna Lehner',diag:'Chronische Lumbalgie, Myogelosen Schultergürtel',leist:[['Heilmassage',20,10],['Bindegewebsmassage',20,10]],done:9,bew:null,aktiv:true}],
+  vo:[{id:11,datum:'2026-11-24',aerztin:'Dr.in Ilse Irgendwer',diag:'Chronische Lumbalgie, Myogelosen Schultergürtel',leist:[['Heilmassage',20,10],['Bindegewebsmassage',20,10]],done:9,bew:null,aktiv:true}],
   beh:[
    {d:'2026-12-11',l:['Heilmassage 20 Minuten','Bindegewebsmassage 20 Minuten'],z:'Bankomat',s:4,doc:'Lendenbereich deutlich <b>weicher</b>. Schulter links noch fest. Patientin schläft besser.',str:[st('h','rot',lineP(.40,.42,.60,.42)),st('h','lila',lineP(.30,.20,.42,.18),8)]},
    {d:'2026-12-09',ed:'10.12.2026, 08:14',l:['Heilmassage 20 Minuten','Bindegewebsmassage 20 Minuten'],z:'bar',s:5,doc:'Wie letztes Mal. <b>Achtung:</b> Kniekehle rechts druckempfindlich, ausgespart.',str:[st('h','rot',lineP(.38,.42,.62,.44)),st('h','lila',lineP(.30,.20,.70,.20),8)]},
    {d:'2026-12-04',l:['Heilmassage 20 Minuten','Bindegewebsmassage 20 Minuten'],z:'Bankomat',s:6,doc:'Myogelosen M. trapezius beidseits.',str:[st('h','rot',lineP(.36,.40,.64,.46),14),st('h','lila',lineP(.28,.19,.72,.19),10)]}
   ]},
- {id:2,vn:'Herbert',nn:'Kogler',geb:'03.07.1955',sv:'5678 030755',kasse:'BVAEB',adr:'Lindenweg 12, 8160 Weiz',tel:'0664 555 0102',mail:'',
+ {id:2,vn:'Clara',nn:'Probe',geb:'27.06.1985',sv:'9997 270685',kasse:'BVAEB',adr:'Lindenweg 12, 8160 Weiz',tel:'0664 555 0102',mail:'',
   anam:['Zustand nach Knie-OP rechts (2026)'],
-  vo:[{id:21,datum:'2026-11-28',aerztin:'Dr. Paul Hofer',diag:'Lymphödem Unterschenkel rechts nach Knie-OP',leist:[['Manuelle Lymphdrainage',45,10]],done:3,bew:null,aktiv:true}],
+  vo:[{id:21,datum:'2026-11-28',aerztin:'Dr.in Jana Jedermann',diag:'Lymphödem Unterschenkel rechts nach Knie-OP',leist:[['Manuelle Lymphdrainage',45,10]],done:3,bew:null,aktiv:true}],
   beh:[{d:'2026-12-10',l:['Manuelle Lymphdrainage 45 Minuten'],z:'bar',s:3,doc:'Umfang Unterschenkel rechts 38,5 cm (Vorwoche 39,5).',str:[st('v','blau',lineP(.58,.80,.60,.92),12)]}]},
- {id:3,vn:'Sabine',nn:'Rauch',geb:'21.09.1979',sv:'9012 210979',kasse:'SVS',adr:'Bachgasse 7, 8162 Passail',tel:'0664 555 0103',mail:'s.rauch@example.at',
-  anam:[],vo:[{id:31,datum:'2026-12-01',aerztin:'Dr. Anna Lehner',diag:'Zervikalsyndrom',leist:[['Heilmassage',20,7]],done:0,bew:false,aktiv:true}],beh:[]},
- {id:4,vn:'Eva',nn:'Pichler',geb:'30.01.1990',sv:'3456 300190',kasse:'ÖGK',adr:'Am Anger 2, 8160 Weiz',tel:'0664 555 0104',mail:'eva.p@example.at',
-  anam:[],vo:[{id:41,datum:'2026-09-15',aerztin:'Dr. Paul Hofer',diag:'Thorakale Myalgie',leist:[['Heilmassage',20,7]],done:7,bew:null,aktiv:false}],beh:[{d:'2026-11-20',l:['Heilmassage 20 Minuten'],z:'Bankomat',s:1,doc:'Serie abgeschlossen, beschwerdefrei.',str:[]}]},
- {id:5,vn:'Johanna',nn:'Wolf',geb:'08.05.1985',sv:'',kasse:'keine (privat)',adr:'',tel:'0664 555 0105',mail:'',anam:[],vo:[],beh:[]}
+ {id:3,vn:'Doris',nn:'Test',geb:'15.01.1964',sv:'9996 150164',kasse:'SVS',adr:'Bachgasse 7, 8162 Passail',tel:'0664 555 0103',mail:'s.rauch@example.at',
+  anam:[],vo:[{id:31,datum:'2026-12-01',aerztin:'Dr.in Ilse Irgendwer',diag:'Zervikalsyndrom',leist:[['Heilmassage',20,7]],done:0,bew:false,aktiv:true}],beh:[]},
+ {id:4,vn:'Berta',nn:'Muster',geb:'04.11.1958',sv:'9998 041158',kasse:'ÖGK',adr:'Am Anger 2, 8160 Weiz',tel:'0664 555 0104',mail:'eva.p@example.at',
+  anam:[],vo:[{id:41,datum:'2026-09-15',aerztin:'Dr.in Jana Jedermann',diag:'Thorakale Myalgie',leist:[['Heilmassage',20,7]],done:7,bew:null,aktiv:false}],beh:[{d:'2026-11-20',l:['Heilmassage 20 Minuten'],z:'Bankomat',s:1,doc:'Serie abgeschlossen, beschwerdefrei.',str:[]}]},
+ {id:5,vn:'Greta',nn:'Gast',geb:'08.05.1985',sv:'',kasse:'keine (privat)',adr:'',tel:'0664 555 0105',mail:'',anam:[],vo:[],beh:[]}
 ];
 const TODAY=[
  {t:'09:00',p:1,src:'Cal.com',h:{k:'',b:'Letzte Behandlung, Sammelrechnung',s:'Sammelrechnung heute übergeben, sie ist schon vorbereitet.'}},
@@ -292,8 +292,8 @@ V.heute=()=>{
    <span class="btn sm pri">Behandeln</span></a>`}).join('')}
   </div></section>
   <section><h2 style="margin-top:0">Zu erledigen</h2><div class="list">
-   <div class="hint bad"><div><b>Sabine Rauch: SVS-Bewilligung fehlt</b><span>Vor dem Termin um 13:00 ansprechen.</span></div></div>
-   <div class="hint"><div><b>Martina Berger: Sammelrechnung</b><span>Heute ist die letzte Behandlung. Rechnung liegt bereit.</span></div></div>
+   <div class="hint bad"><div><b>Doris Test: SVS-Bewilligung fehlt</b><span>Vor dem Termin um 13:00 ansprechen.</span></div></div>
+   <div class="hint"><div><b>Anna Beispiel: Sammelrechnung</b><span>Heute ist die letzte Behandlung. Rechnung liegt bereit.</span></div></div>
   </div></section></div><p class="sample" style="margin-top:24px">Alle Namen und Daten in diesem Entwurf sind erfunden.</p>`;
 };
 let filt='alle';
@@ -307,10 +307,10 @@ V.patientinnen=()=>{
   ${rows.map(p=>{const v=p.vo.find(v=>v.aktiv)||p.vo[p.vo.length-1];return `<tr><td><a href="#akte-${p.id}">${esc(p.nn+', '+p.vn)}</a></td><td>${esc(p.kasse)}</td><td>${p.beh[0]?fmtD(p.beh[0].d):'noch keine'}</td><td>${v?esc(voText(v)):'keine'}</td><td>${status(p)[1]}</td></tr>`}).join('')}
   </tbody></table></div><p class="sample">Beispieldaten, erfunden.</p>`;
 };
-let aktTab='beh';
+let aktTab='beh';let stEd=false;
 function akteBody(p){
   let body='';
-  if(aktTab==='beh')body=p.beh.length?`<div class="list">${p.beh.map((b,i)=>`<details class="beh" ${i<3?'open':''}><summary><b>${fmtD(b.d)}</b><span class="ds">${esc(b.l.join(' + '))} · ${esc(b.z)}${b.s!=null?' · Schmerz '+b.s+'/10':''}</span><span class="pill">${i===0?'zuletzt':'ansehen'}</span></summary><div class="bbody"><div><div class="doc">${b.doc}</div><div class="row" style="margin-top:10px"><button type="button" class="btn sm" data-act="edit">Bearbeiten</button>${b.ed?`<span class="sample">bearbeitet am ${b.ed} · <a href="#" data-act="alt" style="color:inherit">frühere Fassung ansehen</a></span>`:''}</div></div>${thumb(b.str)}</div></details>`).join('')}</div>`:'<p class="card">Noch keine Behandlung dokumentiert.</p>';
+  if(aktTab==='beh')body=p.beh.length?`<div class="list">${p.beh.map((b,i)=>`<details class="beh" ${i<3?'open':''}><summary><b>${fmtD(b.d)}</b><span class="ds">${esc(b.l.join(' + '))} · ${esc(b.z)}${b.s!=null?' · Schmerz '+b.s+'/10':''}</span><span class="pill">${i===0?'zuletzt':'ansehen'}</span></summary><div class="bbody"><div><div class="doc">${b.doc}</div><div class="row" style="margin-top:10px"><button type="button" class="btn sm" data-act="edit">Ergänzen oder ändern</button>${b.ed?`<span class="sample">bearbeitet am ${b.ed} · <a href="#" data-act="alt" style="color:inherit">frühere Fassung ansehen</a></span>`:''}</div></div>${thumb(b.str)}</div></details>`).join('')}</div>`:'<p class="card">Noch keine Behandlung dokumentiert.</p>';
   if(aktTab==='vo')body=`<div class="list">${p.vo.map(v=>`<div class="vo"><div class="spread"><b>${esc(voText(v))}</b>${v.aktiv?'<span class="pill">laufend</span>':'<span class="pill ok">abgeschlossen</span>'}</div><span>Verordnet am ${fmtD(v.datum)} von ${esc(v.aerztin)} · ${esc(p.kasse)}</span><span>Diagnose: ${esc(v.diag)}</span>${v.bew===false?'<span class="pill bad">SVS-Bewilligung fehlt</span>':''}<span class="row">${counter(v.done,v.leist[0][2])}<span class="sample">${v.done} von ${v.leist[0][2]} · Original: verordnung.jpg</span></span></div>`).join('')||'<p class="card">Keine Verordnung. Einzeltermine werden als Kleinbetragsrechnung abgerechnet.</p>'}</div>`;
   if(aktTab==='re')body=`<div class="scroll"><table class="stack"><thead><tr><th>Nr.</th><th>Datum</th><th>Art</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${RECH.filter(r=>r.p===p.id).map(r=>`<tr><td><a href="#sammelrechnung-${p.id}">${r.nr}</a></td><td>${fmtD(r.d)}</td><td>${r.art}</td><td>${eur(r.betrag)}</td><td>${r.st}</td></tr>`).join('')||'<tr><td colspan="5">Noch keine Rechnung.</td></tr>'}</tbody></table></div>`;
   if(aktTab==='an'){const ex=p.id===1;const ta=(id,l,v)=>`<label class="w">${l}<textarea id="${id}" rows="2">${ex?v:''}</textarea></label>`;
@@ -331,7 +331,9 @@ function akteBody(p){
     <label class="row" style="gap:8px"><input type="checkbox" ${ex?'checked':''} style="width:20px;height:20px"> Terminerinnerung per SMS oder E-Mail erwünscht (schriftlich)</label>
     <label class="row" style="gap:8px"><input type="file" accept="image/*" capture="environment" style="font-size:14px"> Foto des unterschriebenen Blatts</label></div></div>
    <div class="save"><button class="btn pri" type="button" data-act="saveA">Anamnese speichern</button></div>`;}
-  if(aktTab==='st')body=`<div class="card"><div class="facts"><div>Geburtsdatum<b>${p.geb}</b></div><div>SV-Nummer<b>${p.sv||'nicht nötig'}</b></div><div>Kasse<b>${esc(p.kasse)}</b></div><div>Telefon<b>${p.tel}</b></div><div>Adresse<b>${esc(p.adr||'nicht erfasst')}</b></div></div><button class="btn sm" type="button" data-act="pdf" style="margin-top:12px">Akte als PDF</button></div>`;
+  if(aktTab==='st'){const f=(id,l,v)=>`<label>${l}<input id="${id}" value="${esc(v||'')}"></label>`;
+   body=stEd?`<div class="card"><div class="facts">${f('stVn','Vorname',p.vn)}${f('stNn','Nachname',p.nn)}${f('stGeb','Geburtsdatum',p.geb)}${f('stSv','SV-Nummer',p.sv)}${f('stKa','Kasse',p.kasse)}${f('stTel','Telefon',p.tel)}${f('stAdr','Adresse',p.adr)}</div><p class="sample" style="margin:10px 0 0">Die alte Angabe bleibt mit Datum gespeichert.</p><div class="row" style="margin-top:12px"><button class="btn" type="button" data-act="stAbbr">Abbrechen</button><button class="btn pri" type="button" data-act="stSave">Stammdaten speichern</button></div></div>`
+   :`<div class="card"><div class="facts"><div>Geburtsdatum<b>${p.geb}</b></div><div>SV-Nummer<b>${p.sv||'nicht nötig'}</b></div><div>Kasse<b>${esc(p.kasse)}</b></div><div>Telefon<b>${p.tel}</b></div><div>Adresse<b>${esc(p.adr||'nicht erfasst')}</b></div></div><div class="row" style="margin-top:12px"><button class="btn sm" type="button" data-act="stEdit">Stammdaten ändern</button><button class="btn sm" type="button" data-act="pdf">Akte als PDF</button></div></div>`;}
   return body;
 }
 function akteSeite(id,form){
@@ -496,11 +498,12 @@ document.addEventListener('click',e=>{
   const f=e.target.closest('[data-f]');if(f){filt=f.dataset.f;route();return}
   const t=e.target.closest('[data-tab]');if(t){aktTab=t.dataset.tab;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b===t));$('#akteBody').innerHTML=akteBody(pat(+t.dataset.p));return}
   const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(a.tagName==='A'&&a.getAttribute('href')==='#')e.preventDefault();
+  if(k==='stEdit'||k==='stAbbr'||k==='stSave'){stEd=k==='stEdit';route();if(k==='stSave')toast('Gespeichert (im Entwurf nur zum Ansehen). Die alte Angabe bleibt mit Datum erhalten.');return}
   if(k==='vo'){const p=pat(+a.dataset.p);$('#voFor').textContent='für '+name(p);$('#voK').value=p.kasse==='keine (privat)'?'ÖGK':p.kasse;$('#voL').innerHTML='';voRow();voRow(['Bindegewebsmassage 20 Minuten',10]);voCalc();$('#dlg').showModal();return}
-  const msg={saveB:'Gespeichert (im Entwurf nur zum Ansehen). Zähler springt weiter.',pdf:'Im fertigen Tool öffnet sich hier das PDF.',enc:'Das PDF bekommt ein Passwort nach festem Muster (Vorschlag: MBERGER1234). Du sagst der Patientin das Muster einmal persönlich.',manuell:'Hier öffnet sich ein kleines Formular für einen händischen Termin.',neuP:'Hier öffnet sich das Formular für eine neue Patientin.',xlsx:'Im fertigen Tool lädt hier eine Excel-Datei mit allen Einnahmen, Ausgaben und Kennzahlen herunter.',ausg:'Hier öffnet sich ein Formular: Datum, Betrag, Kategorie, Foto vom Beleg.',edit:'Die Behandlung öffnet sich oben zum Ändern: Text, Körperschema, Leistungen, Preis. Die alte Fassung bleibt mit Datum gespeichert.',alt:'Hier siehst du die Fassung vor der Änderung, nur zum Lesen.',saveA:'Gespeichert (im Entwurf nur zum Ansehen). Frühere Fassungen bleiben erhalten.',tarif:'Hier änderst du die Beträge, wenn die Kassen neue Tarife veröffentlichen.',klein:'Hier entsteht eine Kleinbetragsrechnung, wahlweise mit oder ohne Namen.'}[k];
+  const msg={saveB:'Gespeichert (im Entwurf nur zum Ansehen). Zähler springt weiter.',pdf:'Im fertigen Tool öffnet sich hier das PDF.',enc:'Das PDF bekommt ein Passwort nach festem Muster (Vorschlag: ABEISPIEL9999). Du sagst der Patientin das Muster einmal persönlich.',manuell:'Hier öffnet sich ein kleines Formular für einen händischen Termin.',neuP:'Hier öffnet sich das Formular für eine neue Patientin.',xlsx:'Im fertigen Tool lädt hier eine Excel-Datei mit allen Einnahmen, Ausgaben und Kennzahlen herunter.',ausg:'Hier öffnet sich ein Formular: Datum, Betrag, Kategorie, Foto vom Beleg.',edit:'Die Behandlung öffnet sich oben zum Ergänzen oder Ändern, auch Tage später: Text, Körperschema, Leistungen, Preis. Die alte Fassung bleibt mit Datum gespeichert.',alt:'Hier siehst du die Fassung vor der Änderung, nur zum Lesen.',saveA:'Gespeichert (im Entwurf nur zum Ansehen). Frühere Fassungen bleiben erhalten.',tarif:'Hier änderst du die Beträge, wenn die Kassen neue Tarife veröffentlichen.',klein:'Hier entsteht eine Kleinbetragsrechnung, wahlweise mit oder ohne Namen.'}[k];
   if(msg)toast(msg);
 });
-$('#backup').onclick=()=>toast('Sicherung mit Passwort wird als Datei gespeichert, z. B. auf einem USB-Stick.');
+$('#backup').onclick=()=>toast('Die Sicherung wird mit Passwort als Datei gespeichert, z. B. in deinen kDrive-Ordner.');
 document.addEventListener('input',e=>{if(e.target.id==='q'){const q=e.target.value.toLowerCase();document.querySelectorAll('tbody tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))}});
 route();
 }
