@@ -200,6 +200,18 @@ dialog::backdrop{background:rgba(10,20,22,.5)}
 .ptab td input{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg)}
 .ptab td input.num{max-width:110px;text-align:right}
 .bar input[type=text],.bar input[type=number]{min-height:40px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg)}
+.paper .leist{margin:0 0 8px;font-size:14px}
+.paper table.kompakt{font-size:13.5px}
+.paper table.kompakt td,.paper table.kompakt th{padding:4px 6px}
+.paper .r{text-align:right;white-space:nowrap}
+.paper tr:has(+tr.vm) td{border-bottom:0}
+.paper tr.vm td{font-size:12px;font-style:italic;padding-top:0;border-top:0}
+.paper .a4 .two,.paper.a4 .two{margin:14px 0}
+@page{size:A4;margin:14mm}
+.paper .sig2{margin-top:18px;display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:end}
+.paper .sig2 .l{border-top:1px solid var(--paperframe);padding-top:4px;font-size:12px;margin-top:30px}
+@media print{.paper{font-size:12.5px}.paper table.kompakt{font-size:12px}.paper table.kompakt td,.paper table.kompakt th{padding:2px 6px}.paper .two{margin:10px 0}.paper .titel{font-size:19px}.paper .fuss{margin-top:14px}.paper .hinweis{margin-bottom:10px}}
+
 @media(max-width:600px){.paper{padding:14px}.paper table{font-size:12px}.paper td,.paper th{padding:6px 4px}}
 @media print{nav,.noprint,.sample,.frage,.toast{display:none!important}.app{display:block}main{padding:0;max-width:none}.paper{box-shadow:none;max-width:none;padding:0}body{background:#fff}}
 </style>
@@ -236,7 +248,7 @@ const VO_ANNA={datum:'2026-11-18',aerztin:'Dr.in Ilse Irgendwer',wortlaut:'Heilm
 const VO_BERTA={datum:'2026-11-20',aerztin:'Dr.in Jana Jedermann',wortlaut:'Manuelle Lymphdrainage 45 Minuten',anzahl:7,diag:'Lymphödem linkes Bein',hausbesuch:true};
 const NR={};
 const TERMINE_ANNA=['2026-11-24','2026-11-26','2026-11-28','2026-12-01','2026-12-03','2026-12-05','2026-12-09','2026-12-11','2026-12-13','2026-12-16'].map((d,i)=>({d,zahlung:i%3===1?'bar':'Bankomat',preis:70,dauer:i===6?30:50,vermerk:i===6?'Nach 30 Minuten wegen Kreislaufbeschwerden beendet.':''}));
-const TERMINE_BERTA=['2026-11-25','2026-11-27','2026-12-02','2026-12-04','2026-12-09','2026-12-11','2026-12-15'].map((d,i)=>({d,zahlung:'bar',preis:70,dauer:50,hb:25,vermerk:''}));
+const TERMINE_BERTA=['2026-11-25','2026-11-27','2026-12-02','2026-12-04','2026-12-09','2026-12-11','2026-12-15'].map((d,i)=>({d,zahlung:'bar',preis:70,dauer:50,hb:5,vermerk:''}));
 
 /* Eine Nummernreihe für alle Belege, nach Datum vergeben */
 (()=>{const ev=[...TERMINE_ANNA.map(t=>({d:t.d,o:1,t})),...TERMINE_BERTA.map(t=>({d:t.d,o:1,t})),
@@ -246,9 +258,9 @@ const TERMINE_BERTA=['2026-11-25','2026-11-27','2026-12-02','2026-12-04','2026-1
 const RECH=[
  {nr:NR.sammel,d:'2026-12-16',art:'Sammelrechnung',wer:'Anna Beispiel',betrag:700,st:'Entwurf',v:'sammel'},
  {nr:TERMINE_ANNA[9].beleg,d:'2026-12-16',art:'Zahlungsbestätigung',wer:'Anna Beispiel',betrag:70,st:'ausgestellt',v:'zahlung'},
- {nr:NR.berichtigt,d:'2026-12-15',art:'Berichtigte Rechnung',wer:'Berta Muster',betrag:665,st:'ausgestellt',v:'berichtigt'},
- {nr:NR.sammelB,d:'2026-12-15',art:'Sammelrechnung',wer:'Berta Muster',betrag:665,st:'ausgestellt, berichtigt',v:'sammelB'},
- {nr:TERMINE_BERTA[6].beleg,d:'2026-12-15',art:'Zahlungsbestätigung',wer:'Berta Muster',betrag:95,st:'ausgestellt',v:'zahlungB'},
+ {nr:NR.berichtigt,d:'2026-12-15',art:'Berichtigte Rechnung',wer:'Berta Muster',betrag:525,st:'ausgestellt',v:'berichtigt'},
+ {nr:NR.sammelB,d:'2026-12-15',art:'Sammelrechnung',wer:'Berta Muster',betrag:525,st:'ausgestellt, berichtigt',v:'sammelB'},
+ {nr:TERMINE_BERTA[6].beleg,d:'2026-12-15',art:'Zahlungsbestätigung',wer:'Berta Muster',betrag:75,st:'ausgestellt',v:'zahlungB'},
  {nr:NR.klein,d:'2026-12-15',art:'Kleinbetragsrechnung',wer:'ohne Namen',betrag:70,st:'ausgestellt',v:'klein'},
  {nr:NR.kleinN,d:'2026-12-13',art:'Kleinbetragsrechnung',wer:'Greta Gast',betrag:70,st:'Entwurf',v:'kleinN'}];
 
@@ -272,7 +284,7 @@ function knoepfe(st,extra=''){return st==='Entwurf'
  :`<span class="row noprint">${extra}<button class="btn" type="button" data-act="korr">Korrigieren</button><button class="btn pri" type="button" data-act="druck">Drucken</button></span>`}
 function kopfzeile(titel,wer,st){return `<p class="sample noprint" style="margin:0 0 8px"><a href="#rechnungen" style="color:inherit">Rechnungen</a> / ${titel}</p>
  <div class="spread noprint" style="margin-bottom:16px"><div><h1>${titel}</h1><p class="sub" style="margin:0">${esc(wer)} · <span class="pill ${st==='Entwurf'?'ent':''}">${st}</span></p></div>${knoepfe(st)}</div>`}
-function zahlungText(t){return `${t.zahlung==='bar'?'bar bezahlt':'mit Bankomatkarte bezahlt'}`}
+function zahlKurz(t){return t.zahlung==='bar'?'bar':'Bankomat'}
 
 /* Zahlungsbestätigung pro Termin */
 function zahlungsbestaetigung(nr,p,vo,t,nrTermin,st){
@@ -284,7 +296,7 @@ function zahlungsbestaetigung(nr,p,vo,t,nrTermin,st){
   <p style="margin:0 0 12px"><b>${esc(p.name)}</b><br><span class="klein">Behandlung ${nrTermin} von ${vo.anzahl} laut Verordnung vom ${fmtD(vo.datum)}</span></p>
   <table><tbody>${pos.map((x,i)=>`<tr><td>${esc(x[0])}${i===0?`<span class="zeile2">Behandlungsdauer gesamt ${t.dauer} Minuten</span>`:''}</td><td style="text-align:right;white-space:nowrap">${eur(x[1])}</td></tr>`).join('')}
   <tr class="tot"><td>Summe</td><td style="text-align:right">${eur(sum)}</td></tr></tbody></table>
-  <p class="note">${zahlungText(t)}. Betrag dankend erhalten.<br>${Z19}</p>
+  <p class="note">Bezahlt: ${zahlKurz(t)}. Betrag dankend erhalten.<br>${Z19}</p>
   ${fuss()}</article>`;}
 V.zahlung=()=>zahlungsbestaetigung(TERMINE_ANNA[9].beleg,ANNA,VO_ANNA,TERMINE_ANNA[9],10,'ausgestellt')+`<p class="sample">Beispiel, erfunden. Die Zeile „Behandlungsdauer gesamt“ kommt aus dem Feld „Dauer“ der Behandlung (Vorgabe 50).</p>`;
 V.zahlungB=()=>zahlungsbestaetigung(TERMINE_BERTA[6].beleg,BERTA,VO_BERTA,TERMINE_BERTA[6],7,'ausgestellt')+`<p class="sample">Beispiel mit Hausbesuch, erfunden. Der Hausbesuch ist eine eigene Position.</p>`;
@@ -304,19 +316,22 @@ V.kleinN=()=>klein(NR.kleinN,'Greta Gast','Entwurf','2026-12-13','Lymphdrainage,
 
 /* Sammelrechnung pro Termin */
 function sammel(nr,p,vo,termine,st,berichtigt){
+ const hb=termine.some(t=>t.hb);
  const sum=termine.reduce((a,t)=>a+t.preis+(t.hb||0),0);
- const rows=termine.map(t=>`<tr><td style="white-space:nowrap">${fmtD(t.d)}</td><td>${esc(vo.wortlaut)}<span class="zeile2">Behandlungsdauer gesamt ${t.dauer} Minuten</span>${t.vermerk?`<span class="vermerk">${esc(t.vermerk)}</span>`:''}</td><td class="klein">${zahlungText(t)},<br>Beleg Nr. ${t.beleg}</td><td style="text-align:right;white-space:nowrap">${eur(t.preis)}</td></tr>${t.hb?`<tr><td></td><td>Hausbesuch</td><td class="klein">wie oben</td><td style="text-align:right">${eur(t.hb)}</td></tr>`:''}`).join('');
- return kopfzeile(berichtigt?'Berichtigte Rechnung':'Sammelrechnung',p.name,st)+`<article class="paper">
+ const sp=hb?7:6;
+ const rows=termine.map((t,i)=>`<tr><td>${i+1}</td><td>${fmtD(t.d)}</td><td>${t.dauer} Min.</td><td>${zahlKurz(t)}</td><td>${t.beleg}</td>${hb?`<td class="r">${t.hb?eur(t.hb):''}</td>`:''}<td class="r">${eur(t.preis+(t.hb||0))}</td></tr>${t.vermerk?`<tr class="vm"><td></td><td colspan="${sp-1}">${esc(t.vermerk)}</td></tr>`:''}`).join('');
+ return kopfzeile(berichtigt?'Berichtigte Rechnung':'Sammelrechnung',p.name,st)+`<article class="paper a4">
   ${berichtigt?`<p class="hinweis"><b>Berichtigte Rechnung.</b> Ersetzt die Rechnung Nr. ${berichtigt.alt} vom ${fmtD(berichtigt.am)}. Grund: ${esc(berichtigt.grund)}</p>`:''}
-  <div class="kopf"><div><p class="titel">Honorarnote Nr. ${nr}</p>${PRAXIS.ort}, ${fmtD(termine[termine.length-1].d)}</div>${praxisBlock()}</div>
-  <div class="two"><div><b>Patientin</b><br>${esc(p.name)}<br>${esc(p.adr)}<br>geb. ${p.geb}<br>SV-Nr. ${p.sv} · ${esc(p.kasse)}</div>
-  <div><b>Ärztliche Verordnung</b><br>vom ${fmtD(vo.datum)}, ${esc(vo.aerztin)}<br>${vo.anzahl} × ${esc(vo.wortlaut)}${vo.hausbesuch?'<br>Hausbesuch verordnet':''}<br>Diagnose: ${esc(vo.diag)}</div></div>
-  <div class="scroll"><table><thead><tr><th>Datum</th><th>Leistung</th><th>Zahlung</th><th style="text-align:right">Betrag</th></tr></thead><tbody>${rows}
-  <tr class="tot"><td colspan="3">Summe, ${termine.length} Behandlungen</td><td style="text-align:right">${eur(sum)}</td></tr></tbody></table></div>
-  <p class="note">Gesamtbetrag dankend erhalten.<br>${Z19}</p>
-  <div class="sig"><div>Unterschrift ${esc(PRAXIS.beruf)}</div><div>${p.kasse==='BVAEB'?'Bestätigung Patientin':'&nbsp;'}</div></div>
+  <div class="kopf"><div><p class="titel">Honorarnote Nr. ${nr}</p>${PRAXIS.ort}, ${fmtD(termine[termine.length-1].d)}</div><div class="klein" style="text-align:right"><b>${esc(PRAXIS.name)}</b>, ${esc(PRAXIS.beruf)}<br>${esc(PRAXIS.adresse)}</div></div>
+  <div class="two"><div><b>Patientin</b><br>${esc(p.name)}, geb. ${p.geb}<br>${esc(p.adr)}<br>SV-Nr. ${p.sv} · ${esc(p.kasse)}</div>
+  <div><b>Ärztliche Verordnung</b> vom ${fmtD(vo.datum)}<br>${esc(vo.aerztin)}<br>Diagnose: ${esc(vo.diag)}</div></div>
+  <p class="leist"><b>Leistung je Termin:</b> ${esc(vo.wortlaut)}${hb?', dazu Hausbesuch (verordnet)':''}</p>
+  <div class="scroll"><table class="kompakt"><thead><tr><th>Nr.</th><th>Datum</th><th>Dauer</th><th>Zahlung</th><th>Beleg-Nr.</th>${hb?'<th class="r">Hausbesuch</th>':''}<th class="r">Betrag</th></tr></thead><tbody>${rows}
+  <tr class="tot"><td colspan="${sp-1}">Summe, ${termine.length} Behandlungen</td><td class="r">${eur(sum)}</td></tr></tbody></table></div>
+  <p class="note">Alle Beträge wurden bei den Terminen bezahlt (siehe Beleg-Nr.), es ist nichts offen.<br>${Z19}</p>
+  <div class="sig2"><div><div class="klein">${esc(PRAXIS.name)}, ${esc(PRAXIS.beruf)}<br>${esc(PRAXIS.adresse)}</div><div class="l">Unterschrift ${esc(PRAXIS.beruf)}</div></div><div>${p.kasse==='BVAEB'?'<div class="l">Bestätigung Patientin</div>':''}</div></div>
   ${fuss()}</article>`;}
-V.sammel=()=>sammel(NR.sammel,ANNA,VO_ANNA,TERMINE_ANNA,'Entwurf')+`<p class="sample">Entwurf, erfunden. Am 09.12. steht ein Vermerk für die Rechnung. Unten links: gedruckter Block statt Stempel, dazu deine Unterschrift.</p>`;
+V.sammel=()=>sammel(NR.sammel,ANNA,VO_ANNA,TERMINE_ANNA,'Entwurf')+`<p class="sample">Entwurf, erfunden. Am 09.12. steht ein Vermerk für die Rechnung. Unten links: gedruckter Block statt Stempel, dazu deine Unterschrift. Passt auf eine A4-Seite, auch mit 20 Terminen.</p>`;
 V.sammelB=()=>sammel(NR.sammelB,BERTA,VO_BERTA,TERMINE_BERTA.map((t,i)=>i===3?{...t,d:'2026-12-03'}:t),`ausgestellt, berichtigt durch ${NR.berichtigt}`)+`<p class="sample">Die alte Rechnung bleibt lesbar und zeigt, dass sie berichtigt wurde. Beispiel, erfunden.</p>`;
 V.berichtigt=()=>sammel(NR.berichtigt,BERTA,VO_BERTA,TERMINE_BERTA,'ausgestellt',{alt:NR.sammelB,am:'2026-12-15',grund:'Datum der 4. Behandlung richtiggestellt (04.12. statt 03.12.).'})+`<p class="sample">So sieht „Korrigieren“ aus: eine neue Rechnung mit neuer Nummer und Verweis auf die alte. Beispiel, erfunden.</p>`;
 
@@ -327,8 +342,10 @@ V.behandlung=()=>`<h1>Behandlung und Verordnung</h1><p class="sub">Nur die neuen
   <label>Dauer <input type="number" value="50" style="width:80px"> Min.</label>
   <label>Preis <input type="text" value="70" style="width:80px"> €</label>
   <span class="row" style="gap:8px">Zahlung <span class="seg"><button type="button" class="on">Bankomat</button><button type="button">bar</button></span></span>
+  <label>Beleg-Nr. <input type="text" placeholder="vom Block" style="width:110px"></label>
+  <label>Hausbesuch <input type="text" value="5" style="width:60px"> €</label>
   <label style="flex:1 1 100%">Vermerk für die Rechnung <input type="text" placeholder="z. B. unterbrochen wegen Krankheit" style="flex:1"></label></div>
- <p class="sample">Die Dauer steht auf Zahlungsbestätigung und Sammelrechnung als „Behandlungsdauer gesamt 50 Minuten“. Der Vermerk erscheint klein und kursiv unter dem Termin. Er gehört nicht zur Doku.</p>
+ <p class="sample">Die Dauer steht auf Zahlungsbestätigung und Sammelrechnung als „Behandlungsdauer gesamt 50 Minuten“. Der Vermerk erscheint klein und kursiv unter dem Termin. Er gehört nicht zur Doku. „Hausbesuch“ erscheint nur, wenn er verordnet ist. „Beleg-Nr.“ ist die Nummer deines Belegs (Rechnungsblock, später Registrierkasse), sie steht auf der Sammelrechnung.</p>
  <h2>Neue Verordnung <span class="neu">neu</span></h2>
  <div class="card"><label class="row" style="gap:10px;font-weight:600"><input type="checkbox" checked style="width:22px;height:22px"> Hausbesuch verordnet</label>
  <p class="sample" style="margin:6px 0 0">Dann bekommt jeder Termin dieser Serie die Position „Hausbesuch“ mit deinem Preis aus den Praxis-Daten. Pro Behandlung lässt sie sich abwählen.</p></div>
@@ -336,7 +353,7 @@ V.behandlung=()=>`<h1>Behandlung und Verordnung</h1><p class="sub">Nur die neuen
  <div class="hint ok"><div><b>Gespeichert. Zahlungsbestätigung ${TERMINE_ANNA[9].beleg} liegt als Entwurf bereit.</b><span><a href="#beleg-zahlung">Ansehen</a> · Ausstellen und drucken kannst du sie jetzt oder später.</span></div></div>`;
 
 /* Praxis-Daten */
-const PREISE=[['Heilmassage (mit Verordnung)','50',70,'Z 19'],['Lymphdrainage (mit Verordnung)','50',70,'Z 19'],['Entspannungsmassage','50',70,'Z 27'],['Massage fürs Team','50',60,'Z 27'],['Hausbesuch (Zuschlag)','',25,'Z 19']];
+const PREISE=[['Heilmassage (mit Verordnung)','50',70,'Z 19'],['Lymphdrainage (mit Verordnung)','50',70,'Z 19'],['Entspannungsmassage','50',70,'Z 27'],['Massage fürs Team','50',60,'Z 27'],['Hausbesuch (Zuschlag)','',5,'Z 19']];
 V.praxis=()=>`<div class="spread"><div><h1>Praxis-Daten</h1><p class="sub">Alles, was auf jeder Rechnung gleich ist, an einer Stelle. Gilt für künftige Rechnungen. Ausgestellte behalten ihre Angaben.</p></div><button class="btn pri" type="button" data-act="psave">Speichern</button></div>
  <div class="form" style="max-width:820px">
   <h3>Praxis</h3>
@@ -355,7 +372,7 @@ V.praxis=()=>`<div class="spread"><div><h1>Praxis-Daten</h1><p class="sub">Alles
  <h2>Vorgabepreise</h2>
  <div class="scroll" style="max-width:820px"><table class="ptab"><thead><tr><th>Leistung</th><th>Dauer (Min.)</th><th>Preis (€)</th><th>Steuer</th></tr></thead><tbody>
  ${PREISE.map(p=>`<tr><td>${esc(p[0])}</td><td><input class="num" value="${p[1]}"></td><td><input class="num" value="${p[2]}"></td><td>${p[3]}</td></tr>`).join('')}</tbody></table></div>
- <p class="sample">Die Kassen-Tarife änderst du im Reiter Kassen-Info. Hausbesuch 25 € ist nur ein Platzhalter.</p>`;
+ <p class="sample">Die Kassen-Tarife änderst du im Reiter Kassen-Info. Den Hausbesuch-Zuschlag kannst du pro Behandlung ändern.</p>`;
 
 /* Kassen-Info */
 V.info=()=>`<h1>Kassen-Info</h1><p class="sub">Zum Nachschauen: was auf die Verordnung gehört und was die Kassen zurückzahlen</p>
