@@ -46,6 +46,16 @@ export async function schreiben(datensaetze) {
   }
 }
 
+// Leert alle Datensätze und prüft danach, ob wirklich nichts mehr da ist. Meta-Einträge bleiben.
+export async function allesLoeschen() {
+  const db = await oeffnen();
+  const t = db.transaction('datensaetze', 'readwrite');
+  t.objectStore('datensaetze').clear();
+  await fertig(t);
+  const rest = await anfrage(db.transaction('datensaetze').objectStore('datensaetze').count());
+  if (rest !== 0) throw new SpeicherFehler('Beim Löschen ist etwas schiefgegangen. Bitte die Seite neu laden und nachsehen.');
+}
+
 export async function metaLesen(schluessel) {
   const db = await oeffnen();
   const x = await anfrage(db.transaction('meta').objectStore('meta').get(schluessel));

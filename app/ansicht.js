@@ -7,7 +7,7 @@ import {
   euroZuCent, centZuEuro, bereinigeDoku, textSicher as esc, dokuAlsText,
   paket, zusammenfuehren, fingerabdruck,
 } from './daten.js';
-import { alleLaden, schreiben, metaLesen, metaSchreiben, dauerhaftAnfordern } from './speicher.js';
+import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern } from './speicher.js';
 import { verschluesseln, entschluesseln, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 
 const $ = s => document.querySelector(s);
@@ -118,9 +118,15 @@ function sicherungNoetig() {
   return meta.letzteAenderung && meta.letzteAenderung > meta.letzteSicherung && tageSeit(meta.letzteSicherung) >= 1;
 }
 
+function sicherungsStand() {
+  return {
+    text: meta.letzteSicherung ? `Letzte Sicherung: ${zeitText(meta.letzteSicherung)}` : 'Noch keine Sicherung',
+    offen: Boolean(meta.letzteAenderung && (!meta.letzteSicherung || meta.letzteAenderung > meta.letzteSicherung)),
+  };
+}
+
 function fussZeigen() {
-  const t = meta.letzteSicherung ? `Letzte Sicherung: ${zeitText(meta.letzteSicherung)}` : 'Noch keine Sicherung';
-  const offen = meta.letzteAenderung && (!meta.letzteSicherung || meta.letzteAenderung > meta.letzteSicherung);
+  const { text: t, offen } = sicherungsStand();
   $('#fuss').innerHTML = `<div>${t}</div>${offen ? '<div class="warn">Seither geändert</div>' : ''}<div class="sicher"><button type="button" data-aktion="sichern">Sicherung speichern</button><button type="button" data-aktion="laden">Sicherung laden</button></div>`;
   $('#sicherBadge').hidden = !sicherungNoetig();
 }
@@ -478,14 +484,24 @@ async function behandlungSpeichern() {
 
 // ----- Sicherung -----
 
+const infoKnopf = id => `<button type="button" class="info" data-info="${id}" aria-expanded="false" aria-controls="${id}" aria-label="Erklärung">i</button>`;
+const kartenTitel = (titel, id) => `<div class="ctitle"><h2>${titel}</h2>${infoKnopf(id)}</div>`;
+const ZUSAMMENFUEHREN_TEXT = 'Neue Akten und Einträge kommen dazu. Gibt es einen Eintrag auf beiden Seiten, gilt die jüngere Fassung. Nichts wird gelöscht.';
+
 SEITEN.sicherung = () => {
   const n = personen().length;
+  const akten = `${n} ${n === 1 ? 'Akte' : 'Akten'}`;
+  const st = sicherungsStand();
   const dauer = meta.dauerhaft === true ? 'Der Browser hat zugesagt, die Daten nicht von sich aus zu löschen.' : meta.dauerhaft === false ? 'Der Browser hat dauerhaftes Speichern nicht zugesagt. Umso wichtiger sind regelmäßige Sicherungen.' : '';
-  return `<h1>Sicherung</h1><p class="sub">Deine Daten liegen in diesem Browser auf diesem Gerät. Eine Sicherung ist eine verschlüsselte Datei mit allen Daten. Sie lässt sich nur mit dem Passwort öffnen.</p>
-  <div class="grid2"><div class="card"><h2 style="margin-top:0">Sicherung speichern</h2><p>Speichert alle ${n} ${n === 1 ? 'Akte' : 'Akten'} mit Verordnungen, Behandlungen und Fotos in eine Datei (${ENDUNG}). Leg sie z. B. in deinen kDrive-Ordner.</p><p class="sample">${meta.letzteSicherung ? `Letzte Sicherung: ${zeitText(meta.letzteSicherung)}` : 'Noch keine Sicherung gespeichert.'}</p><button class="btn pri" type="button" data-aktion="sichern">Sicherung speichern</button></div>
-  <div class="card"><h2 style="margin-top:0">Sicherung laden</h2><p>Liest eine Sicherung ein, z. B. vom anderen Gerät. Neue Akten und Einträge kommen dazu. Gibt es einen Eintrag auf beiden Seiten, gilt die jüngere Fassung. Nichts wird gelöscht.</p><button class="btn" type="button" data-aktion="laden">Sicherung laden</button></div>
-  <div class="card"><h2 style="margin-top:0">Standardpasswort</h2><p>${meta.passwort ? 'Ist gemerkt. Sicherungen werden damit ohne Nachfrage verschlüsselt.' : 'Noch keines gemerkt. Dann fragt das Tool bei jeder Sicherung nach dem Passwort.'}</p><button class="btn" type="button" data-aktion="standardPasswort">${meta.passwort ? 'Ändern' : 'Festlegen'}</button></div></div>
-  <p class="sample" style="margin-top:16px">${dauer} Vergisst du das Passwort, lässt sich die Sicherung nicht mehr öffnen. Schreib es auf Papier.</p>`;
+  return `<h1>Sicherung</h1><p class="sub">${st.text}${st.offen ? ' · <b class="geaendert">seither geändert</b>' : ''}</p>
+  <div class="list karten">
+  <div class="card">${kartenTitel('Sicherung', 'infoSicherung')}<div class="infotext" id="infoSicherung" hidden><p>Deine Daten liegen in diesem Browser auf diesem Gerät. Eine Sicherung ist eine verschlüsselte Datei mit allen Daten und lässt sich nur mit dem Passwort öffnen.</p><p><b>Speichern</b> legt alle ${akten} mit Verordnungen, Behandlungen und Fotos in eine Datei (${ENDUNG}). Leg sie z. B. in deinen kDrive-Ordner.</p><p><b>Laden</b> führt eine Sicherung mit den Daten hier zusammen, z. B. vom anderen Gerät. ${ZUSAMMENFUEHREN_TEXT}</p></div>
+  <div class="row"><button class="btn pri" type="button" data-aktion="sichern">Sicherung speichern</button><button class="btn" type="button" data-aktion="laden">Sicherung laden</button></div></div>
+  <div class="card">${kartenTitel('Standardpasswort', 'infoPasswort')}<div class="infotext" id="infoPasswort" hidden><p>Mit dem Standardpasswort werden Sicherungen ohne Nachfrage verschlüsselt und beim Laden zuerst probiert. Es wird nur in diesem Browser gemerkt.</p><p>${dauer} Vergisst du das Passwort, lässt sich die Sicherung nicht mehr öffnen. Schreib es auf Papier.</p></div>
+  <p class="ktext">${meta.passwort ? 'Ist gemerkt.' : 'Noch keines gemerkt. Dann fragt das Tool bei jeder Sicherung nach dem Passwort.'}</p><button class="btn" type="button" data-aktion="standardPasswort">${meta.passwort ? 'Ändern' : 'Festlegen'}</button></div>
+  <div class="card">${kartenTitel('Alles löschen', 'infoLoeschen')}<div class="infotext" id="infoLoeschen" hidden><p>Leert den Speicher dieses Browsers: alle Akten mit Verordnungen, Behandlungen und Fotos. Deine Sicherungsdateien bleiben, wo sie sind, und das Standardpasswort bleibt gemerkt. Mit „Sicherung laden“ kommt alles wieder zurück.</p></div>
+  <p class="ktext">Löscht alle ${akten} in diesem Browser.</p><button class="btn bad" type="button" data-aktion="allesLoeschen"${n || D.length ? '' : ' disabled'}>Alles löschen …</button></div>
+  </div>`;
 };
 
 const passwortFelder = `<div class="form"><label class="w">Passwort<input name="pw" type="password" required minlength="8" autocomplete="new-password"></label><label class="w">Passwort wiederholen<input name="pw2" type="password" required minlength="8" autocomplete="new-password"></label></div><p class="sample">Mindestens 8 Zeichen. Ohne dieses Passwort lässt sich eine Sicherung nicht öffnen.</p>`;
@@ -503,10 +519,10 @@ async function sichernMit(pw) {
   return true;
 }
 
-async function sicherungSpeichern() {
+async function sicherungSpeichern(nachher) {
   if (meta.passwort) {
     toast('Verschlüssle …');
-    await sichernMit(meta.passwort);
+    if (await sichernMit(meta.passwort) && nachher) nachher();
     return;
   }
   dialog(`<h2 style="margin-top:0">Sicherung speichern</h2>${passwortFelder}<label class="check"><input type="checkbox" name="merken" checked> als Standardpasswort merken</label>${dialogKnoepfe('Speichern')}`,
@@ -515,7 +531,9 @@ async function sicherungSpeichern() {
       knopf.disabled = true; knopf.textContent = 'Verschlüssle …';
       try {
         if (f.merken.checked) { meta.passwort = f.pw.value; await metaSchreiben('sicherungsPasswort', meta.passwort); }
-        return await sichernMit(f.pw.value);
+        const ok = await sichernMit(f.pw.value);
+        if (ok && nachher) setTimeout(nachher, 0);
+        return ok;
       } finally { knopf.disabled = false; knopf.textContent = 'Speichern'; }
     });
 }
@@ -548,6 +566,42 @@ async function dateiAusgeben(text, name) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   return true;
+}
+
+function standHinweis() {
+  const st = sicherungsStand();
+  if (!D.length) return '';
+  if (!meta.letzteSicherung) return '<div class="hint bad"><div><b>Es gibt noch keine Sicherung</b><span>Speichere zuerst eine, dann kannst du jederzeit zum jetzigen Stand zurück.</span></div></div>';
+  if (st.offen) return `<div class="hint"><div><b>Seit der letzten Sicherung geändert</b><span>${st.text}. Speichere zuerst eine neue.</span></div></div>`;
+  return `<div class="hint ok"><div><b>Alles gesichert</b><span>${st.text}.</span></div></div>`;
+}
+
+const zuerstSichernKnopf = () => (D.length && (!meta.letzteSicherung || sicherungsStand().offen) ? '<button class="btn" type="button" id="zuerstSichern">Zuerst Sicherung speichern</button>' : '');
+function zuerstSichernEinrichten(danach) {
+  const z = $('#zuerstSichern');
+  if (z) z.onclick = () => { $('#dlg').close(); sicherungSpeichern(danach).catch(zeigeFehler); };
+}
+
+function ladenWarnen() {
+  dialog(`<h2 style="margin-top:0">Sicherung laden</h2><div class="list">${standHinweis()}<div class="hint ok"><div><b>Die Sicherung wird zusammengeführt</b><span>${ZUSAMMENFUEHREN_TEXT}</span></div></div></div>
+  <div class="save">${zuerstSichernKnopf()}<button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn pri" value="ok">Datei wählen</button></div>`, () => { sicherungLaden(); });
+  zuerstSichernEinrichten(ladenWarnen);
+}
+
+function loeschenWarnen() {
+  const n = personen().length;
+  dialog(`<h2 style="margin-top:0">Alles löschen?</h2><div class="list"><div class="hint bad"><div><b>Das lässt sich nicht rückgängig machen</b><span>${n === 1 ? 'Die Akte' : `Alle ${n} Akten`} mit Verordnungen, Behandlungen und Fotos ${n === 1 ? 'wird' : 'werden'} aus diesem Browser gelöscht. Zurück kommen sie nur über eine Sicherung.</span></div></div>
+  ${standHinweis()}<div class="hint"><div><b>Aufbewahrungspflicht</b><span>Akten müssen nach der letzten Behandlung zehn Jahre aufgehoben werden. Heb deine Sicherungen also auf.</span></div></div></div>
+  <div class="save">${zuerstSichernKnopf()}<button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn bad" value="ok">Alles löschen</button></div>`, async (f, knopf) => {
+    knopf.disabled = true;
+    await allesLoeschen();
+    D = []; indizieren();
+    meta.letzteAenderung = null;
+    await metaSchreiben('letzteAenderung', null);
+    fussZeigen(); zeigen();
+    toast('Alles gelöscht.');
+  });
+  zuerstSichernEinrichten(loeschenWarnen);
 }
 
 function sicherungLaden() {
@@ -586,7 +640,7 @@ function sicherungLaden() {
 function ladenBestaetigen(p, zusammen, bericht) {
   const nichts = !bericht.neu && !bericht.aktualisiert;
   dialog(`<h2 style="margin-top:0">Probeweise geöffnet</h2><p>Sicherung vom ${esc(zeitText(p.erstellt))} mit ${p.datensaetze.length} Einträgen.</p>
-  <div class="list"><div class="hint ok"><div><b>${bericht.neu} neu, ${bericht.aktualisiert} aktualisiert, ${bericht.gleich} unverändert</b><span>Neue Einträge kommen dazu. Gibt es einen Eintrag auf beiden Seiten, gilt die jüngere Fassung. Nichts wird gelöscht.</span></div></div></div>
+  <div class="list"><div class="hint ok"><div><b>${bericht.neu} neu, ${bericht.aktualisiert} aktualisiert, ${bericht.gleich} unverändert</b><span>${ZUSAMMENFUEHREN_TEXT}</span></div></div></div>
   ${nichts ? '<p>Die Sicherung enthält nichts Neues.</p><div class="save"><button class="btn pri" value="abbrechen">Schließen</button></div>' : dialogKnoepfe('Übernehmen')}`,
     async (f, knopf) => {
       knopf.disabled = true;
@@ -719,6 +773,8 @@ function akteInhaltNeu() {
 }
 
 document.addEventListener('click', async e => {
+  const info = e.target.closest('[data-info]');
+  if (info) { const t = document.getElementById(info.dataset.info); t.hidden = !t.hidden; info.classList.toggle('on', !t.hidden); info.setAttribute('aria-expanded', !t.hidden); return; }
   const tab = e.target.closest('[data-tab]');
   if (tab) { aktTab = tab.dataset.tab; stammEdit = false; akteInhaltNeu(); return; }
   const fi = e.target.closest('[data-filter]');
@@ -731,7 +787,8 @@ document.addEventListener('click', async e => {
     else if (k === 'verordnung') verordnungDialog(a.dataset.p, a.dataset.id);
     else if (k === 'termin') terminDialog();
     else if (k === 'sichern') sicherungSpeichern();
-    else if (k === 'laden') sicherungLaden();
+    else if (k === 'laden') ladenWarnen();
+    else if (k === 'allesLoeschen') loeschenWarnen();
     else if (k === 'standardPasswort') standardPasswortDialog();
     else if (k === 'stammAendern') { stammEdit = true; akteInhaltNeu(); }
     else if (k === 'stammAbbrechen') { stammEdit = false; akteInhaltNeu(); }
