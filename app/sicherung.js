@@ -48,15 +48,20 @@ export async function verschluesseln(paket, passwort, { iterationen = ITERATIONE
 
 export class SicherungsFehler extends Error {}
 
-export async function entschluesseln(text, passwort) {
+// Prüft vor dem Passwort, ob die Datei überhaupt eine Sicherung sein kann. Liefert eine Fehlermeldung oder null.
+export function dateiFehler(text) {
+  if (!text || !text.trim()) return 'Die Datei ist leer (0 Byte). Beim Speichern ist etwas schiefgegangen, sie enthält keine Sicherung.';
   let h;
-  try {
-    h = JSON.parse(text);
-  } catch {
-    throw new SicherungsFehler('Die Datei ist keine Sicherung des Praxis-Tools.');
-  }
-  if (!h || h.format !== FORMAT_SICHERUNG || !h.verfahren || !h.inhalt) throw new SicherungsFehler('Die Datei ist keine Sicherung des Praxis-Tools.');
-  if (h.version > 1) throw new SicherungsFehler('Die Sicherung stammt aus einer neueren Fassung des Tools.');
+  try { h = JSON.parse(text); } catch { return 'Die Datei ist keine Sicherung des Praxis-Tools.'; }
+  if (!h || h.format !== FORMAT_SICHERUNG || !h.verfahren || !h.inhalt) return 'Die Datei ist keine Sicherung des Praxis-Tools.';
+  if (h.version > 1) return 'Die Sicherung stammt aus einer neueren Fassung des Tools.';
+  return null;
+}
+
+export async function entschluesseln(text, passwort) {
+  const fehler = dateiFehler(text);
+  if (fehler) throw new SicherungsFehler(fehler);
+  const h = JSON.parse(text);
   const k = await schluessel(passwort, ausB64(h.verfahren.salz), h.verfahren.iterationen);
   let roh;
   try {
