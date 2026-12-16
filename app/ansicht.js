@@ -619,8 +619,11 @@ function herunterladen(text, name) {
 
 // Liefert 'geprueft' (geschrieben und zurückgelesen), 'heruntergeladen' oder false (abgebrochen).
 // Wirft DateiFehler, wenn die gewählte Datei nicht genau den Inhalt enthält. Pro Aufruf entsteht höchstens eine Datei.
+// Unter Android schreibt „Speichern unter“ leere Dateien, dort gibt es nur den Download.
+const istAndroid = () => navigator.userAgentData?.platform === 'Android' || /Android/i.test(navigator.userAgent);
+
 async function dateiAusgeben(text, name) {
-  if (!window.showSaveFilePicker) { herunterladen(text, name); return 'heruntergeladen'; }
+  if (!window.showSaveFilePicker || istAndroid()) { herunterladen(text, name); return 'heruntergeladen'; }
   let h;
   try {
     h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Sicherung des Praxis-Tools', accept: { 'application/octet-stream': [ENDUNG] } }] });
