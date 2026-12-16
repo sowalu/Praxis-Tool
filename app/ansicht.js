@@ -8,7 +8,7 @@ import {
   paket, zusammenfuehren, fingerabdruck, TERMINTYPEN, terminTyp, behandlungsVorgabe, vorschlaegeZuTermin,
 } from './daten.js';
 import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern } from './speicher.js';
-import { verschluesseln, entschluesseln, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
+import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 import { verbindungPruefen, buchungenAbholen, termintypenAbholen, abgleichen, heuteZeitraum, CalFehler } from './calcom.js';
 
 const $ = s => document.querySelector(s);
@@ -546,12 +546,33 @@ async function sichernMit(pw) {
   const text = await verschluesseln(p, pw);
   const probe = await entschluesseln(text, pw);
   if (fingerabdruck(probe.datensaetze) !== fingerabdruck(D)) throw new Error('Die Probe der Sicherung ist fehlgeschlagen. Es wurde nichts gespeichert.');
-  if (!(await dateiAusgeben(text, dateiname()))) return false;
+  const name = dateiname();
+  let ergebnis;
+  try {
+    ergebnis = await dateiAusgeben(text, name);
+  } catch (e) {
+    if (!(e instanceof DateiFehler)) throw e;
+    downloadAnbieten(text, name, e.message);
+    return false;
+  }
+  if (!ergebnis) return false;
+  await gesichert(ergebnis);
+  return true;
+}
+
+async function gesichert(ergebnis) {
   meta.letzteSicherung = jetzt();
   await metaSchreiben('letzteSicherung', meta.letzteSicherung);
   fussZeigen(); zeigen();
-  toast('Sicherung gespeichert und geprüft.');
-  return true;
+  toast(ergebnis === 'geprueft' ? 'Sicherung gespeichert und geprüft.' : 'Sicherung heruntergeladen. Zur Probe kannst du sie am anderen Gerät laden.');
+}
+
+function downloadAnbieten(text, name, grund) {
+  dialog(`<h2 style="margin-top:0">Sicherung nicht gespeichert</h2><div class="list"><div class="hint bad"><div><b>${esc(grund)}</b><span>Die Datei „${esc(name)}“ ist unbrauchbar. Lösch sie, damit du sie nicht mit einer echten Sicherung verwechselst.</span></div></div></div>
+  <p>Du kannst die Sicherung stattdessen herunterladen. Sie landet dann im Download-Ordner des Browsers.</p>${dialogKnoepfe('Stattdessen herunterladen')}`, async () => {
+    herunterladen(text, name);
+    await gesichert('heruntergeladen');
+  });
 }
 
 async function sicherungSpeichern(nachher) {
@@ -584,23 +605,42 @@ function standardPasswortDialog() {
   if (v) v.onclick = async () => { meta.passwort = null; await metaSchreiben('sicherungsPasswort', null); $('#dlg').close(); toast('Standardpasswort entfernt.'); zeigen(); };
 }
 
-async function dateiAusgeben(text, name) {
-  const blob = new Blob([text], { type: 'application/octet-stream' });
-  if (window.showSaveFilePicker) {
-    try {
-      const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Sicherung des Praxis-Tools', accept: { 'application/octet-stream': [ENDUNG] } }] });
-      const w = await h.createWritable();
-      await w.write(blob); await w.close();
-      return true;
-    } catch (e) {
-      if (e && e.name === 'AbortError') return false;
-    }
-  }
+class DateiFehler extends Error {}
+
+// Ein Download bleibt bis zum nächsten verfügbar, weil manche Browser die Daten erst nach einer Rückfrage abholen.
+let downloadAdresse = null;
+function herunterladen(text, name) {
+  if (downloadAdresse) URL.revokeObjectURL(downloadAdresse);
+  downloadAdresse = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
+  a.href = downloadAdresse; a.download = name;
   document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  return true;
+}
+
+// Liefert 'geprueft' (geschrieben und zurückgelesen), 'heruntergeladen' oder false (abgebrochen).
+// Wirft DateiFehler, wenn die gewählte Datei nicht genau den Inhalt enthält. Pro Aufruf entsteht höchstens eine Datei.
+async function dateiAusgeben(text, name) {
+  if (!window.showSaveFilePicker) { herunterladen(text, name); return 'heruntergeladen'; }
+  let h;
+  try {
+    h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Sicherung des Praxis-Tools', accept: { 'application/octet-stream': [ENDUNG] } }] });
+  } catch (e) {
+    if (e && e.name === 'AbortError') return false;
+    herunterladen(text, name);
+    return 'heruntergeladen';
+  }
+  try {
+    const w = await h.createWritable();
+    await w.write(text);
+    await w.close();
+    const zurueck = await (await h.getFile()).text();
+    if (zurueck === text) return 'geprueft';
+    throw new DateiFehler(zurueck.length ? 'Die Datei wurde nur unvollständig geschrieben.' : 'Die Datei ist leer geblieben.');
+  } catch (e) {
+    if (e instanceof DateiFehler) throw e;
+    console.error(e);
+    throw new DateiFehler('Die Datei ließ sich nicht schreiben oder nicht prüfen.');
+  }
 }
 
 function standHinweis() {
@@ -646,6 +686,8 @@ function sicherungLaden() {
     const datei = inp.files[0];
     if (!datei) return;
     const text = await datei.text();
+    const fehler = dateiFehler(text);
+    if (fehler) { toast(fehler, true); return; }
     if (meta.passwort) {
       try {
         const p = await entschluesseln(text, meta.passwort);
