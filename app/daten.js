@@ -151,6 +151,78 @@ export const LEISTUNGEN_OHNE_VERORDNUNG = ['Massage, 50 Min.', 'Lymphdrainage, 5
 // Vorgabe für den Preis einer Behandlung, pro Behandlung änderbar.
 export const STANDARDPREIS_CENT = 7000;
 
+// Termintypen, wie sie in Cal.com heißen. Sie geben Vorgaben für neue Akten und Behandlungen:
+// Art der Akte, Leistung ohne Verordnung und Preis. Eine offene Verordnung geht immer vor.
+export const TERMINTYPEN = [
+  { name: 'Heilmassage, 50 Min.', typ: 'patientin', leistungOhne: 'Massage, 50 Min.', preisCent: 7000 },
+  { name: 'Lymphdrainage, 50 Min.', typ: 'patientin', leistungOhne: 'Lymphdrainage, 50 Min.', preisCent: 7000 },
+  { name: 'Entspannungsmassage, 50 Min.', typ: 'kundin', leistungOhne: 'Massage, 50 Min.', preisCent: 7000 },
+  { name: "Massage für's Team, 50 Min.", typ: 'kundin', leistungOhne: 'Massage, 50 Min.', preisCent: 6000 },
+];
+
+const typSchluessel = t => String(t ?? '').toLowerCase().replace(/[^a-zäöüß]/g, '').replace(/min$/, '');
+
+// Erkennt den Termintyp in einem Text wie „Heilmassage, 50 Min.“ oder „Heilmassage, 50 Min. zwischen …“.
+export function terminTyp(text) {
+  const k = typSchluessel(text);
+  if (!k) return null;
+  return TERMINTYPEN.find(t => k.startsWith(typSchluessel(t.name))) || null;
+}
+
+// Vorgaben für eine neue Behandlung aus dem Termin der Person an diesem Tag.
+export function behandlungsVorgabe(datensaetze, personId, datum) {
+  const t = gueltig(datensaetze, 'termin').map(aktuell).find(x => x.personId === personId && x.datum === datum);
+  const typ = t ? terminTyp(t.leistung) : null;
+  return {
+    preisCent: typ ? typ.preisCent : STANDARDPREIS_CENT,
+    leistungOhne: typ ? typ.leistungOhne : LEISTUNGEN_OHNE_VERORDNUNG[0],
+  };
+}
+
+// ---------- Termine einer Akte zuordnen ----------
+
+export const emailNorm = e => String(e ?? '').trim().toLowerCase();
+
+// Telefonnummern vergleichbar machen: nur Ziffern, +43 und 0043 werden zu 0.
+export function telefonNorm(t) {
+  let x = String(t ?? '').trim().replace(/^\+/, '00').replace(/\D/g, '');
+  if (x.startsWith('0043')) x = '0' + x.slice(4);
+  return x.length >= 6 ? x : '';
+}
+
+const nameNorm = n => String(n ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function namensTreffer(p, name) {
+  const n = nameNorm(name);
+  if (!n) return false;
+  return n === nameNorm(`${p.vorname} ${p.nachname}`) || n === nameNorm(`${p.nachname} ${p.vorname}`);
+}
+
+function kontaktTreffer(p, t) {
+  const e = emailNorm(t.email);
+  const tel = telefonNorm(t.telefon);
+  return Boolean((e && emailNorm(p.email) === e) || (tel && telefonNorm(p.telefon) === tel));
+}
+
+// Sichere Zuordnung: Der Name passt zu genau einer Akte. Passt er zu mehreren, entscheiden
+// E-Mail oder Telefon. Passt nur der Kontakt, wird nicht zugeordnet (z. B. bucht jemand
+// für eine andere Person); die Akte erscheint dann als Vorschlag.
+export function personZuTermin(datensaetze, t) {
+  const ps = gueltig(datensaetze, 'person');
+  const nachName = ps.filter(s => namensTreffer(aktuell(s), t.name));
+  if (nachName.length === 1) return nachName[0].id;
+  if (nachName.length > 1) {
+    const beides = nachName.filter(s => kontaktTreffer(aktuell(s), t));
+    if (beides.length === 1) return beides[0].id;
+  }
+  return null;
+}
+
+// Akten, die über E-Mail, Telefon oder Namen zum Termin passen könnten.
+export function vorschlaegeZuTermin(datensaetze, t) {
+  return gueltig(datensaetze, 'person').filter(s => kontaktTreffer(aktuell(s), t) || namensTreffer(aktuell(s), t.name)).map(s => s.id);
+}
+
 export const KASSEN = ['ÖGK', 'BVAEB', 'SVS', 'KFA', 'andere Kasse'];
 
 // Vorschlagslisten werden aus den vorhandenen Verordnungen gebildet.
