@@ -6,6 +6,7 @@ import { neuerDatensatz, neueFassung, aktuell, jetzt, personZuTermin } from './d
 export const CAL_BASIS = 'https://api.cal.com/v2';
 const VERSION_BUCHUNGEN = '2024-08-13';
 const VERSION_TERMINTYPEN = '2024-06-14';
+const VERSION_VERFUEGBARKEIT = '2024-06-11';
 const SEITE = 100;
 
 export class CalFehler extends Error {}
@@ -33,17 +34,35 @@ export async function verbindungPruefen(schluessel, fetchFn = fetch) {
   return (j.data && (j.data.email || j.data.username)) || '';
 }
 
-// Alle Buchungen, die im Zeitraum beginnen, auch abgesagte.
+// Alle Buchungen, die im Zeitraum beginnen, auch abgesagte. Ohne von oder bis gibt es keine Grenze.
 export async function buchungenAbholen(schluessel, von, bis, fetchFn = fetch) {
   const alle = [];
   for (let skip = 0; ; skip += SEITE) {
-    const q = new URLSearchParams({ afterStart: von.toISOString(), beforeEnd: bis.toISOString(), take: String(SEITE), skip: String(skip), sortStart: 'asc' });
+    const q = new URLSearchParams({ take: String(SEITE), skip: String(skip), sortStart: 'asc' });
+    if (von) q.set('afterStart', von.toISOString());
+    if (bis) q.set('beforeEnd', bis.toISOString());
     const j = await holen('/bookings?' + q, schluessel, VERSION_BUCHUNGEN, fetchFn);
     const daten = Array.isArray(j.data) ? j.data : [];
     alle.push(...daten);
-    if (daten.length < SEITE || skip > 2000) break;
+    if (daten.length < SEITE || skip > 20000) break;
   }
   return alle;
+}
+
+// Arbeitszeiten: die Standard-Verfügbarkeit aus Cal.com mit ihren Datumsüberschreibungen.
+// Gibt es keine, kommt null zurück.
+export async function arbeitszeitenAbholen(schluessel, fetchFn = fetch) {
+  const j = await holen('/schedules', schluessel, VERSION_VERFUEGBARKEIT, fetchFn);
+  const liste = Array.isArray(j.data) ? j.data : [];
+  const p = liste.find(x => x.isDefault) || liste[0];
+  if (!p) return null;
+  const spanne = x => ({ startTime: String(x.startTime || ''), endTime: String(x.endTime || '') });
+  return {
+    name: String(p.name || ''),
+    zeitzone: String(p.timeZone || ''),
+    availability: (p.availability || []).map(a => ({ days: (a.days || []).map(String), ...spanne(a) })),
+    overrides: (p.overrides || []).map(o => ({ date: String(o.date || '').slice(0, 10), ...spanne(o) })),
+  };
 }
 
 // Namen der Termintypen (id → Titel). Fehlt die Liste, hilft der Titel der Buchung.
@@ -77,10 +96,11 @@ export function buchungZuTermin(b, typen = new Map()) {
     leistung: typen.get(b.eventTypeId) || (b.eventType && b.eventType.title) || String(b.title || ''),
     notiz: String(b.description || antworten.notes || '').trim(),
     calAbgesagt: b.status === 'cancelled' || b.status === 'rejected',
+    ...(b.rescheduledToUid ? { calVerschobenAuf: String(b.rescheduledToUid) } : {}),
   };
 }
 
-const CAL_FELDER = ['datum', 'uhrzeit', 'dauerMin', 'name', 'email', 'telefon', 'leistung', 'notiz', 'calAbgesagt'];
+const CAL_FELDER = ['datum', 'uhrzeit', 'dauerMin', 'name', 'email', 'telefon', 'leistung', 'notiz', 'calAbgesagt', 'calVerschobenAuf'];
 
 // Gleicht Buchungen mit den Terminen im Tool ab. Gibt nur neue oder geänderte Datensätze zurück.
 // Eine händische Zuordnung und ein nur im Tool abgesagter Termin bleiben erhalten.
@@ -109,6 +129,13 @@ export function abgleichen(datensaetze, buchungen, typen = new Map(), zeit = jet
     aenderungen.push(neueFassung(alt, t, zeit));
   }
   return { aenderungen, bericht };
+}
+
+// Zeitraum für das laufende Abholen: vier Wochen zurück und alles Kommende (bis zwei Jahre voraus).
+export function abholZeitraum(jetztDatum = new Date()) {
+  const von = new Date(jetztDatum.getFullYear(), jetztDatum.getMonth(), jetztDatum.getDate() - 28);
+  const bis = new Date(jetztDatum.getFullYear() + 2, jetztDatum.getMonth(), jetztDatum.getDate());
+  return { von, bis };
 }
 
 // Zeitraum „heute“ in der Zeitzone des Geräts.
