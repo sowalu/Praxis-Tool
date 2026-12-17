@@ -160,8 +160,9 @@ dialog::backdrop{background:rgba(10,20,22,.5)}
 .fig-h{--m:url(bilder/figur-hinten.png)}
 .ghost{pointer-events:none}
 .form .zwei{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.check{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink)}
-.check input{width:20px;height:20px}
+.check{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink);hyphens:auto;hyphenate-limit-chars:12 5 5;overflow-wrap:anywhere}
+.facts.checks{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.check input[type=checkbox]{width:20px;height:20px;flex:none}
 .leer{color:var(--mute);background:var(--pane);border-radius:14px;padding:16px}
 .fehler{color:var(--bad);font-weight:600}
 .alt{border-left:3px solid var(--line);padding:4px 0 4px 12px;margin:8px 0;font-size:15px}

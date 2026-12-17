@@ -140,7 +140,7 @@ const FARBEN = [['rot', 'Schmerz'], ['blau', 'Schwellung'], ['lila', 'Verspannun
 const farbWert = c => getComputedStyle(document.documentElement).getPropertyValue('--' + c).trim();
 const FIG_H = 233.5;
 
-const GEGENANZEIGEN = ['Thrombose', 'Fieber, akute Infekte', 'Akute Entzündung', 'Schwangerschaft', 'Tumorerkrankung', 'Blutgerinnungshemmer', 'Bluthochdruck', 'Hauterkrankung', 'Offene Wunden', 'Herzerkrankung'];
+const GEGENANZEIGEN = ['Thrombose', 'Fieber, akute Infekte', 'Akute Entzündung', 'Schwangerschaft', 'Tumorerkrankung', 'Blutgerinnungshemmer', 'Bluthochdruck', 'Hauterkrankung', 'Offene Wunden', 'Herzerkrankung', 'Osteoporose'];
 
 let toastUhr;
 function toast(text, fehler = false) {
@@ -383,7 +383,7 @@ function anamneseHtml(pid) {
   return `<form id="anamneseForm" data-pid="${esc(pid)}">${e ? entwurfHinweis(e, ' Ein gewähltes Foto wird nicht gemerkt.') : ''}<div class="spread" style="margin-bottom:12px"><span class="sample">${s ? `Angelegt am ${zeitText(angelegtAm(s))}${wurdeGeaendert(s) ? `, zuletzt geändert am ${zeitText(geaendertAm(s))}` : ''}` : 'Noch nicht ausgefüllt.'}</span></div>
   <div class="grid2"><div class="card"><h2 style="margin-top:0">Beschwerden</h2><div class="form">${ANAMNESE_FELDER[0][1].map(([k, l]) => ta(k, l)).join('')}</div></div>
   <div class="card"><h2 style="margin-top:0">Gesundheit</h2><div class="form">${ANAMNESE_FELDER[1][1].map(([k, l]) => ta(k, l)).join('')}</div></div></div>
-  <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Gegenanzeigen</h2><div class="facts">${GEGENANZEIGEN.map(x => `<label class="check"><input type="checkbox" name="ga" value="${esc(x)}" ${ga.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div><p class="sample">Angekreuzte Punkte stehen bei jeder Behandlung oben neben dem Namen.</p></div>
+  <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Gegenanzeigen</h2><div class="facts checks">${GEGENANZEIGEN.map(x => `<label class="check"><input type="checkbox" name="ga" value="${esc(x)}" ${ga.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div><p class="sample">Angekreuzte Punkte stehen bei jeder Behandlung oben neben dem Namen.</p></div>
   <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Einverständnis</h2><div class="list">
    <label class="check"><input type="checkbox" name="datenschutz" ${a.datenschutz ? 'checked' : ''}> Datenschutz-Information erhalten und unterschrieben</label>
    <label class="check"><input type="checkbox" name="erinnerung" ${a.erinnerung ? 'checked' : ''}> Terminerinnerung per SMS oder E-Mail erwünscht (schriftlich)</label>
