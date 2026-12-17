@@ -243,7 +243,7 @@ function sicherungsStand() {
 
 function fussZeigen() {
   const { text: t, offen } = sicherungsStand();
-  $('#fuss').innerHTML = `<div>${t}</div>${offen ? '<div class="warn">Seither geändert</div>' : ''}<div class="sicher"><button type="button" data-aktion="sichern">Sicherung speichern</button><button type="button" data-aktion="laden">Sicherung laden</button></div>`;
+  $('#fuss').innerHTML = `<div>${t}</div>${offen ? '<div class="warn">Seither geändert</div>' : ''}<div class="sicher"><button type="button" data-aktion="sichern">Sicherung speichern</button></div>`;
   $('#sicherBadge').hidden = !sicherungNoetig();
   const rOffen = rechnungenOffen();
   $('#rechBadge').hidden = !rOffen;
@@ -1156,19 +1156,18 @@ SEITEN.behandlung = (pid, bid) => {
   if (!a && z && z.naechsteIstLetzte) hinweise.push('<div class="hint"><div><b>Letzte Behandlung der Serie</b><span>Danach ist die Sammelrechnung fällig.</span></div></div>');
   if (!a && z && z.fertig) hinweise.push('<div class="hint bad"><div><b>Die Serie ist schon voll</b><span>Trag zuerst eine neue Verordnung ein, oder buche ohne Verordnung.</span></div></div>');
   if (v && v.kasse === 'SVS' && !v.bewilligtAm) hinweise.push('<div class="hint bad"><div><b>SVS-Bewilligung fehlt</b><span>Ohne Bewilligung erstattet die SVS nichts.</span></div></div>');
-  const feld = 'min-height:40px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg)';
   return akteKopf(pid, true) + `${hinweise.join('')}
   <form id="behForm">
-  <div class="bar" style="margin-top:12px"><label>Datum <input type="date" name="datum" required value="${esc(w.datum)}" style="${feld}"></label>
-  <span id="leistungBox"></span>
-  <label>Preis <input name="preis" inputmode="decimal" required value="${esc(w.preis)}" aria-label="Preis in Euro" style="width:100px;${feld}"> €</label>
-  <span class="row" style="gap:8px">Zahlung <span class="seg" id="zahlung">${ZAHLUNGSARTEN.map(([z, , kurz]) => `<button type="button" data-z="${z}"${z === 'ueberweisung' ? ' title="Überweisung"' : ''}>${kurz}</button>`).join('')}</span>
-  <label id="uewBox" hidden><input type="checkbox" name="uewEingegangen" ${w.eingegangen ? 'checked' : ''}> eingegangen</label></span>
-  <label>Dauer <input name="dauer" type="number" min="1" max="600" required value="${esc(w.dauer)}" style="width:80px;${feld}"> Min.</label>
-  <label>Beleg-Nr. <input name="belegNr" value="${esc(w.belegNr)}" placeholder="vom Block" style="width:120px;${feld}"></label>
-  ${hbMoeglich ? `<label>Hausbesuch <input name="hausbesuch" inputmode="decimal" value="${esc(w.hausbesuch)}" aria-label="Hausbesuch in Euro" style="width:70px;${feld}"> €</label>` : ''}
-  <label class="vermerk">Vermerk für die Rechnung <input name="vermerk" value="${esc(w.vermerk)}" placeholder="z. B. unterbrochen wegen Krankheit" style="${feld}"></label>
-  <span class="pain" id="schmerzBox">Schmerz <input type="range" min="0" max="10" id="schmerz" aria-label="Schmerz 0 bis 10"><b id="schmerzWert"></b><button type="button" class="btn sm" id="schmerzWeg">nicht erfassen</button></span></div>
+  <div class="bar" style="margin-top:12px">
+  <div class="zeile"><label class="feld">Datum<input type="date" name="datum" required value="${esc(w.datum)}"></label>
+  <div class="feld leistung" id="leistungBox"></div>
+  <label class="feld">Dauer<span class="mit"><input name="dauer" type="number" min="1" max="600" required value="${esc(w.dauer)}" class="kurz"> Min.</span></label>
+  <label class="feld">Preis<span class="mit"><input name="preis" inputmode="decimal" required value="${esc(w.preis)}" aria-label="Preis in Euro" class="kurz"> €</span></label>
+  ${hbMoeglich ? `<label class="feld">Hausbesuch<span class="mit"><input name="hausbesuch" inputmode="decimal" value="${esc(w.hausbesuch)}" aria-label="Hausbesuch in Euro" class="kurz"> €</span></label>` : ''}</div>
+  <div class="zeile"><div class="feld"><span>Zahlung</span><span class="mit"><span class="seg" id="zahlung">${ZAHLUNGSARTEN.map(([z, , kurz]) => `<button type="button" data-z="${z}"${z === 'ueberweisung' ? ' title="Überweisung"' : ''}>${kurz}</button>`).join('')}</span>
+  <label class="check uew" id="uewBox"><input type="checkbox" name="uewEingegangen" ${w.eingegangen ? 'checked' : ''}> eingegangen</label></span></div>
+  <label class="feld">Beleg-Nr.<input name="belegNr" value="${esc(w.belegNr)}" placeholder="vom Block" class="beleg"></label>
+  <label class="feld vermerk">Vermerk für die Rechnung<input name="vermerk" value="${esc(w.vermerk)}" placeholder="z. B. unterbrochen wegen Krankheit"></label></div></div>
   <p id="gleicherTag" class="fehler" hidden></p>
   <div class="work">
    <section class="panel"><div class="tool"><button type="button" data-cmd="bold" title="Fett (Strg+B)">B</button><button type="button" data-cmd="insertUnorderedList" title="Liste">• Liste</button><span class="sample" style="margin-left:auto">Strg+B macht Text fett</span></div>
@@ -1178,6 +1177,7 @@ SEITEN.behandlung = (pid, bid) => {
    <section class="panel"><div class="tool" id="palette">${FARBEN.map(([c, l], i) => `<button type="button" class="sw ${i === 0 ? 'on' : ''}" style="background:var(--${c})" data-farbe="${c}" title="${l}" aria-label="${l}"></button>`).join('')}
     <select id="staerke" aria-label="Stiftstärke" style="min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg)"><option value="6">dünn</option><option value="10" selected>mittel</option><option value="18">breit</option></select>
     <button type="button" id="radierer">Radierer</button><button type="button" id="zurueck" title="Rückgängig" aria-label="Rückgängig">↶</button><button type="button" id="leeren">Leeren</button></div>
+    <div class="schmerz" id="schmerzBox"><b id="schmerzTitel">Schmerz</b><span class="stufen" role="group" aria-labelledby="schmerzTitel">${Array.from({ length: 11 }, (_, i) => `<button type="button" data-s="${i}" aria-label="Schmerz ${i} von 10">${i}</button>`).join('')}</span><span class="sample" id="schmerzWert"></span></div>
     <div class="legend">${FARBEN.map(([c, l]) => `<span style="--c:var(--${c})">${l}</span>`).join('')}${form.geist.length ? '<label style="margin-left:auto;display:flex;gap:6px;align-items:center"><input type="checkbox" id="geistZeigen" checked> letztes Mal blass zeigen</label>' : ''}</div>
     <div class="figs">${['v', 'h'].map(f => `<div class="fig" data-fig="${f}"><span class="lbl">${f === 'v' ? 'vorne' : 'hinten'}</span>${figurSvg([], f)}<svg class="ghost" viewBox="0 0 120 ${FIG_H}"></svg><canvas></canvas></div>`).join('')}</div>
    </section>
@@ -1191,33 +1191,35 @@ function leistungBoxZeigen() {
   if (!box) return;
   const v = form.vId ? aktuell(nachId.get(form.vId)) : null;
   const ohne = `<span class="seg" id="leistungOhne">${LEISTUNGEN_OHNE_VERORDNUNG.map(l => `<button type="button" class="${form.leistungOhne === l ? 'on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}</span>`;
+  // Kopfzeile und Feldzeile haben in beiden Fällen dieselbe Höhe, damit nichts springt.
   if (v) {
-    box.innerHTML = `<label class="check" style="font-weight:500"><input type="checkbox" id="aufVerordnung" ${form.aufVerordnung ? 'checked' : ''}> auf Verordnung vom ${esc(datumText(v.datum))}</label><br>${form.aufVerordnung ? `<span class="sample">Laut Verordnung</span><br><b>${esc(leistungenLautVerordnung(v).join(' + '))}</b>` : ohne}`;
-  } else box.innerHTML = `<span class="sample">Leistung</span><br>${ohne}`;
+    const laut = leistungenLautVerordnung(v).join(' + ');
+    box.innerHTML = `<label class="check"><span>Leistung</span><input type="checkbox" id="aufVerordnung" ${form.aufVerordnung ? 'checked' : ''}> auf Verordnung vom ${esc(datumText(v.datum))}</label>${form.aufVerordnung ? `<b class="laut" title="${esc(laut)}">${esc(laut)}</b>` : ohne}`;
+  } else box.innerHTML = `<span>Leistung</span>${ohne}`;
 }
 
 function zahlungZeigen() {
   $$('#zahlung button').forEach(b => b.classList.toggle('on', b.dataset.z === form.zahlung));
-  $('#uewBox').hidden = form.zahlung !== 'ueberweisung';
+  $('#uewBox').classList.toggle('weg', form.zahlung !== 'ueberweisung');
 }
 
 function schmerzZeigen() {
-  const r = $('#schmerz');
-  if (!r) return;
-  const an = form.schmerz != null;
-  r.value = an ? form.schmerz : 5;
-  $('#schmerzWert').textContent = an ? `${form.schmerz}/10` : 'nicht erfasst';
-  $('#schmerzBox').style.opacity = an ? 1 : 0.55;
-  $('#schmerzWeg').hidden = !an;
+  const box = $('#schmerzBox');
+  if (!box) return;
+  box.querySelectorAll('[data-s]').forEach(b => { const an = +b.dataset.s === form.schmerz; b.classList.toggle('on', an); b.setAttribute('aria-pressed', an); });
+  $('#schmerzWert').textContent = form.schmerz == null ? 'nicht erfasst' : '';
 }
 
+// Nur auf Verordnung: Die Kasse zahlt die gleiche Leistung nur einmal pro Tag.
 function gleicherTagPruefen() {
   const el = $('#gleicherTag');
   const d = $('#behForm [name=datum]')?.value;
   if (!el) return;
-  const gleich = behandlungenVon(form.pid).filter(s => s.id !== form.bid && aktuell(s).datum === d);
-  el.hidden = !gleich.length;
-  el.textContent = gleich.length ? 'An diesem Tag ist für diese Person schon eine Behandlung gespeichert. Die Kasse zahlt die gleiche Leistung nur einmal pro Tag.' : '';
+  const gleich = form.vId && form.aufVerordnung ? behandlungenVon(form.pid).filter(s => s.id !== form.bid && aktuell(s).datum === d && aktuell(s).verordnungId) : [];
+  // Mit Verordnung behält der Satz seinen Platz, auch unsichtbar, damit beim Umschalten nichts springt.
+  el.hidden = !form.vId;
+  el.textContent = 'An diesem Tag ist für diese Person schon eine Behandlung auf Verordnung gespeichert. Die Kasse zahlt die gleiche Leistung nur einmal pro Tag.';
+  el.style.visibility = gleich.length ? '' : 'hidden';
 }
 
 let zeichenStatus = { farbe: 'rot', staerke: 10, radierer: false, geist: true };
@@ -1277,10 +1279,12 @@ function behandlungEinrichten() {
     const b = e.target.closest('[data-l]');
     if (b) { form.leistungOhne = b.dataset.l; leistungBoxZeigen(); }
   };
-  $('#leistungBox').onchange = e => { if (e.target.id === 'aufVerordnung') { form.aufVerordnung = e.target.checked; leistungBoxZeigen(); } };
+  $('#leistungBox').onchange = e => { if (e.target.id === 'aufVerordnung') { form.aufVerordnung = e.target.checked; leistungBoxZeigen(); gleicherTagPruefen(); } };
   $('#zahlung').onclick = e => { const b = e.target.closest('[data-z]'); if (b) { form.zahlung = b.dataset.z; zahlungZeigen(); } };
-  $('#schmerz').oninput = e => { form.schmerz = +e.target.value; schmerzZeigen(); };
-  $('#schmerzWeg').onclick = () => { form.schmerz = null; schmerzZeigen(); };
+  $('#schmerzBox').onclick = e => {
+    const b = e.target.closest('[data-s]');
+    if (b) { form.schmerz = form.schmerz === +b.dataset.s ? null : +b.dataset.s; schmerzZeigen(); }
+  };
   $('#behForm [name=datum]').onchange = gleicherTagPruefen;
   $$('[data-cmd]').forEach(b => { b.onmousedown = e => { e.preventDefault(); document.execCommand(b.dataset.cmd); }; });
   $('#behForm').onsubmit = async e => {
