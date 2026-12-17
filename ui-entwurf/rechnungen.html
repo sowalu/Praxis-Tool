@@ -277,8 +277,8 @@ V.rechnungen=()=>{
  <div class="frage"><b>So entstehen die Belege</b>Beim Speichern einer Behandlung entsteht die Zahlungsbestätigung als Entwurf. Vor dem letzten Termin einer Serie liegt die Sammelrechnung als Entwurf bereit. Entwürfe sind frei änderbar. „Ausstellen“ vergibt die Nummer endgültig, danach geht nur noch „Korrigieren“.</div>
  <p class="sample">Beispieldaten, erfunden. Klick auf eine Nummer zeigt das Papier.</p>`;};
 
-function praxisBlock(){return `<div class="stamp"><b>${esc(PRAXIS.name)}</b><br>${esc(PRAXIS.beruf)}<br>${esc(PRAXIS.adresse)}<br>Tel. ${esc(PRAXIS.tel)}</div>`}
-function fuss(){return `<div class="fuss"><span>${esc(PRAXIS.name)}, ${esc(PRAXIS.beruf)}</span><span>${esc(PRAXIS.adresse)}</span><span>Tel. ${esc(PRAXIS.tel)} · ${esc(PRAXIS.mail)}</span><span>${esc(PRAXIS.bank)} · IBAN ${esc(PRAXIS.iban)} · BIC ${esc(PRAXIS.bic)}</span></div>`}
+function praxisBlock(){return `<div class="stamp"><b>${esc(PRAXIS.name)}</b><br>${esc(PRAXIS.beruf)}<br>${esc(PRAXIS.adresse)}<br>Tel. ${esc(PRAXIS.tel)} · ${esc(PRAXIS.mail)}</div>`}
+function fuss(){return `<div class="fuss"><span>Bankverbindung für Überweisungen: ${esc(PRAXIS.bank)} · IBAN ${esc(PRAXIS.iban)} · BIC ${esc(PRAXIS.bic)}</span></div>`}
 function knoepfe(st,extra=''){return st==='Entwurf'
  ?`<span class="row noprint">${extra}<button class="btn" type="button" data-act="bearb">Bearbeiten</button><button class="btn pri" type="button" data-act="aus">Ausstellen</button></span>`
  :`<span class="row noprint">${extra}<button class="btn" type="button" data-act="korr">Korrigieren</button><button class="btn pri" type="button" data-act="druck">Drucken</button></span>`}
@@ -298,7 +298,7 @@ function zahlungsbestaetigung(nr,p,vo,t,nrTermin,st){
   <tr class="tot"><td>Summe</td><td style="text-align:right">${eur(sum)}</td></tr></tbody></table>
   <p class="note">Bezahlt: ${zahlKurz(t)}. Betrag dankend erhalten.<br>${Z19}</p>
   ${fuss()}</article>`;}
-V.zahlung=()=>zahlungsbestaetigung(TERMINE_ANNA[9].beleg,ANNA,VO_ANNA,TERMINE_ANNA[9],10,'ausgestellt')+`<p class="sample">Beispiel, erfunden. Die Zeile „Behandlungsdauer gesamt“ kommt aus dem Feld „Dauer“ der Behandlung (Vorgabe 50).</p>`;
+V.zahlung=()=>zahlungsbestaetigung(TERMINE_ANNA[9].beleg,ANNA,VO_ANNA,TERMINE_ANNA[9],10,'ausgestellt')+`<p class="sample">Beispiel, erfunden. Deine Angaben stehen nur oben, die Bankverbindung nur unten. Die Zeile „Behandlungsdauer gesamt“ kommt aus dem Feld „Dauer“ der Behandlung (Vorgabe 50).</p>`;
 V.zahlungB=()=>zahlungsbestaetigung(TERMINE_BERTA[6].beleg,BERTA,VO_BERTA,TERMINE_BERTA[6],7,'ausgestellt')+`<p class="sample">Beispiel mit Hausbesuch, erfunden. Der Hausbesuch ist eine eigene Position.</p>`;
 
 /* Kleinbetragsrechnung */
@@ -322,16 +322,16 @@ function sammel(nr,p,vo,termine,st,berichtigt){
  const rows=termine.map((t,i)=>`<tr><td>${i+1}</td><td>${fmtD(t.d)}</td><td>${t.dauer} Min.</td><td>${zahlKurz(t)}</td><td>${t.beleg}</td>${hb?`<td class="r">${t.hb?eur(t.hb):''}</td>`:''}<td class="r">${eur(t.preis+(t.hb||0))}</td></tr>${t.vermerk?`<tr class="vm"><td></td><td colspan="${sp-1}">${esc(t.vermerk)}</td></tr>`:''}`).join('');
  return kopfzeile(berichtigt?'Berichtigte Rechnung':'Sammelrechnung',p.name,st)+`<article class="paper a4">
   ${berichtigt?`<p class="hinweis"><b>Berichtigte Rechnung.</b> Ersetzt die Rechnung Nr. ${berichtigt.alt} vom ${fmtD(berichtigt.am)}. Grund: ${esc(berichtigt.grund)}</p>`:''}
-  <div class="kopf"><div><p class="titel">Honorarnote Nr. ${nr}</p>${PRAXIS.ort}, ${fmtD(termine[termine.length-1].d)}</div><div class="klein" style="text-align:right"><b>${esc(PRAXIS.name)}</b>, ${esc(PRAXIS.beruf)}<br>${esc(PRAXIS.adresse)}</div></div>
+  <div class="kopf"><div><p class="titel">Honorarnote Nr. ${nr}</p>${PRAXIS.ort}, ${fmtD(termine[termine.length-1].d)}</div>${praxisBlock()}</div>
   <div class="two"><div><b>Patientin</b><br>${esc(p.name)}, geb. ${p.geb}<br>${esc(p.adr)}<br>SV-Nr. ${p.sv} · ${esc(p.kasse)}</div>
   <div><b>Ärztliche Verordnung</b> vom ${fmtD(vo.datum)}<br>${esc(vo.aerztin)}<br>Diagnose: ${esc(vo.diag)}</div></div>
   <p class="leist"><b>Leistung je Termin:</b> ${esc(vo.wortlaut)}${hb?', dazu Hausbesuch (verordnet)':''}</p>
   <div class="scroll"><table class="kompakt"><thead><tr><th>Nr.</th><th>Datum</th><th>Dauer</th><th>Zahlung</th><th>Beleg-Nr.</th>${hb?'<th class="r">Hausbesuch</th>':''}<th class="r">Betrag</th></tr></thead><tbody>${rows}
   <tr class="tot"><td colspan="${sp-1}">Summe, ${termine.length} Behandlungen</td><td class="r">${eur(sum)}</td></tr></tbody></table></div>
   <p class="note">Alle Beträge wurden bei den Terminen bezahlt (siehe Beleg-Nr.), es ist nichts offen.<br>${Z19}</p>
-  <div class="sig2"><div><div class="klein">${esc(PRAXIS.name)}, ${esc(PRAXIS.beruf)}<br>${esc(PRAXIS.adresse)}</div><div class="l">Unterschrift ${esc(PRAXIS.beruf)}</div></div><div>${p.kasse==='BVAEB'?'<div class="l">Bestätigung Patientin</div>':''}</div></div>
+  <div class="sig2"><div><div class="l">Unterschrift ${esc(PRAXIS.beruf)}</div></div><div>${p.kasse==='BVAEB'?'<div class="l">Bestätigung Patientin</div>':''}</div></div>
   ${fuss()}</article>`;}
-V.sammel=()=>sammel(NR.sammel,ANNA,VO_ANNA,TERMINE_ANNA,'Entwurf')+`<p class="sample">Entwurf, erfunden. Am 09.12. steht ein Vermerk für die Rechnung. Unten links: gedruckter Block statt Stempel, dazu deine Unterschrift. Passt auf eine A4-Seite, auch mit 20 Terminen.</p>`;
+V.sammel=()=>sammel(NR.sammel,ANNA,VO_ANNA,TERMINE_ANNA,'Entwurf')+`<p class="sample">Entwurf, erfunden. Am 09.12. steht ein Vermerk für die Rechnung. Deine Angaben stehen nur einmal, oben rechts im Kasten (statt Stempel). Unten nur Unterschrift und Bankverbindung. Passt auf eine A4-Seite, auch mit 20 Terminen.</p>`;
 V.sammelB=()=>sammel(NR.sammelB,BERTA,VO_BERTA,TERMINE_BERTA.map((t,i)=>i===3?{...t,d:'2026-12-03'}:t),`ausgestellt, berichtigt durch ${NR.berichtigt}`)+`<p class="sample">Die alte Rechnung bleibt lesbar und zeigt, dass sie berichtigt wurde. Beispiel, erfunden.</p>`;
 V.berichtigt=()=>sammel(NR.berichtigt,BERTA,VO_BERTA,TERMINE_BERTA,'ausgestellt',{alt:NR.sammelB,am:'2026-12-15',grund:'Datum der 4. Behandlung richtiggestellt (04.12. statt 03.12.).'})+`<p class="sample">So sieht „Korrigieren“ aus: eine neue Rechnung mit neuer Nummer und Verweis auf die alte. Beispiel, erfunden.</p>`;
 
