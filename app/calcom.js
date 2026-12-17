@@ -1,5 +1,6 @@
-// Termine aus Cal.com abholen (API v2) und mit den Terminen im Tool abgleichen.
-// Abgefragt wird nur gelesen. Mitgeschickt wird nur der API-Schlüssel.
+// Termine aus Cal.com abholen (API v2) und mit den Terminen im Tool abgleichen,
+// dazu Buchen, Verschieben und Absagen. Beim Buchen gehen nur Name, Telefon, E-Mail,
+// Termintyp und Zeit an Cal.com.
 
 import { neuerDatensatz, neueFassung, aktuell, jetzt, personZuTermin } from './daten.js';
 
@@ -7,6 +8,7 @@ export const CAL_BASIS = 'https://api.cal.com/v2';
 const VERSION_BUCHUNGEN = '2024-08-13';
 const VERSION_TERMINTYPEN = '2024-06-14';
 const VERSION_VERFUEGBARKEIT = '2024-06-11';
+const VERSION_SCHREIBEN = '2026-02-25';
 const SEITE = 100;
 
 export class CalFehler extends Error {}
@@ -26,6 +28,69 @@ async function holen(pfad, schluessel, version, fetchFn) {
   const j = await r.json();
   if (j.status && j.status !== 'success') throw new CalFehler('Cal.com meldet einen Fehler.');
   return j;
+}
+
+async function senden(pfad, schluessel, body, fetchFn) {
+  let r;
+  try {
+    r = await fetchFn(CAL_BASIS + pfad, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + schluessel, 'cal-api-version': VERSION_SCHREIBEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new CalFehler('Cal.com ist nicht erreichbar. Ist das Gerät online?');
+  }
+  if (r.status === 401 || r.status === 403) throw new CalFehler('Cal.com nimmt den Schlüssel nicht an. Vielleicht ist er abgelaufen. Trag auf der Seite „Sicherung“ einen neuen ein.');
+  if (r.status === 429) throw new CalFehler('Cal.com bittet um eine Pause. Versuch es in einer Minute wieder.');
+  let j = null;
+  try { j = await r.json(); } catch { j = null; }
+  if (!r.ok || !j || (j.status && j.status !== 'success')) {
+    const e = j && (j.error || j);
+    const grund = e && (typeof e.message === 'string' ? e.message : Array.isArray(e.message) ? e.message.join(', ') : '');
+    throw new CalFehler(`Cal.com lehnt ab${grund ? ': ' + grund : ` (${r.status})`}.`);
+  }
+  return j.data;
+}
+
+// Telefonnummer im internationalen Format, wie Cal.com sie verlangt (Österreich als Vorgabe).
+export function telefonInternational(nr) {
+  let t = String(nr || '').replace(/[\s\-/().]/g, '');
+  if (!t) return '';
+  if (t.startsWith('00')) t = '+' + t.slice(2);
+  else if (t.startsWith('0')) t = '+43' + t.slice(1);
+  else if (!t.startsWith('+')) t = '+43' + t;
+  return /^\+\d{6,15}$/.test(t) ? t : '';
+}
+
+// Eine Buchung in Cal.com anlegen. Gibt die Buchung zurück, wie Cal.com sie liefert.
+// Konflikte und Zeiten außerhalb der Arbeitszeit lässt das Tool zu; es warnt vorher selbst.
+export async function buchen(schluessel, { eventTypeId, start, name, email, telefon, zeitzone }, fetchFn = fetch) {
+  const tel = telefonInternational(telefon);
+  const attendee = { name: String(name || '').trim(), timeZone: zeitzone || 'Europe/Vienna', language: 'de' };
+  if (email) attendee.email = String(email).trim();
+  if (tel) attendee.phoneNumber = tel;
+  const b = await senden('/bookings', schluessel, { start: start.toISOString(), eventTypeId: Number(eventTypeId), attendee, allowConflicts: true, allowBookingOutOfBounds: true }, fetchFn);
+  if (!b || !b.uid) throw new CalFehler('Cal.com hat keine Buchung zurückgegeben.');
+  return b;
+}
+
+// Eine Buchung auf eine neue Zeit legen. Cal.com legt dabei eine neue Buchung an (neue uid).
+export async function verschieben(schluessel, uid, start, fetchFn = fetch) {
+  const b = await senden(`/bookings/${encodeURIComponent(uid)}/reschedule`, schluessel, { start: start.toISOString(), allowConflicts: true, allowBookingOutOfBounds: true }, fetchFn);
+  if (!b || !b.uid) throw new CalFehler('Cal.com hat keine neue Buchung zurückgegeben.');
+  return b;
+}
+
+// Eine Buchung absagen. Der Grund ist bewusst allgemein, weil Cal.com ihn der Person schickt.
+export async function absagen(schluessel, uid, fetchFn = fetch) {
+  await senden(`/bookings/${encodeURIComponent(uid)}/cancel`, schluessel, { cancellationReason: 'Termin abgesagt' }, fetchFn);
+}
+
+// Termintyp in Cal.com (id) zum Namen des Termintyps im Tool. typen: Map id → Titel.
+export function termintypId(typen, typName, vergleich) {
+  for (const [id, titel] of typen || []) if (vergleich(titel) === typName) return id;
+  return null;
 }
 
 // Prüft den Schlüssel. Gibt die E-Mail-Adresse oder den Benutzernamen des Kontos zurück.

@@ -35,7 +35,8 @@
 --typ-team:light-dark(#b25d00,#ffbf5c); /* Massage für's Team */
 --typ-hand:light-dark(#7a7f85,#9fa5ab); /* anderer Termin */
 --arbeit:light-dark(#ffffff,#121617);   /* Arbeitszeit laut Cal.com */
---zu:light-dark(#e7ecec,#20282a)        /* keine Arbeitszeit */
+--zu:light-dark(#e7ecec,#20282a);       /* keine Arbeitszeit */
+--plan:#ffb020                          /* geplante Termine einer Serie */
 }
 /* ===== Ende Farben ===== */
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -356,3 +357,16 @@ dialog.frage h2{margin-top:0}
 .bar #uewBox[hidden]{display:none}
 @media(min-width:601px){#uewListe .zahl{text-align:right}}
 @media(max-width:600px){#uewListe td.nurpc{display:none}}
+
+/* Serie planen */
+.ev.plan,.planf{--c:var(--plan)}
+.ev.plan{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--plan) 22%,var(--bg)) 0 6px,var(--bg) 6px 12px);border:2px dashed var(--plan);border-left-width:4px;cursor:grab;z-index:2}
+.ev.plan.konflikt{border-color:var(--bad)}
+.monat .me.plan{--c:var(--plan);border-left-style:dashed;background:color-mix(in srgb,var(--plan) 18%,transparent)}
+.monat.knapp .mt i .plan{color:var(--plan)}
+.pl.plan{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
+.pl.plan .s{font-size:13px;grid-column:1}
+.pl .d{background:none;border:0;padding:0;text-align:left;font-weight:700;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;cursor:pointer;font-size:14px}
+.ok{color:var(--ok);font-weight:600}.wa{color:var(--warn);font-weight:600}.ba{color:var(--bad);font-weight:600}
+.plantyp{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px;margin-top:10px}
+.hplan{position:sticky;bottom:0;z-index:4;background:var(--side);color:var(--onside);padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;margin:12px -4px 0;border-radius:12px}
