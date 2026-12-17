@@ -391,3 +391,12 @@ dialog.frage h2{margin-top:0}
 .ok{color:var(--ok);font-weight:600}.wa{color:var(--warn);font-weight:600}.ba{color:var(--bad);font-weight:600}
 .plantyp{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px;margin-top:10px}
 .hplan{position:sticky;bottom:0;z-index:4;background:var(--side);color:var(--onside);padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;margin:12px -4px 0;border-radius:12px}
+
+/* Meldungen über offenen Fenstern, Fehler im Formular */
+.toast[popover]{inset:auto;bottom:20px;left:50%;margin:0;border:0;overflow:visible}
+.toast.oben{bottom:auto;top:20px}
+.fehlertext{color:var(--bad);font-weight:600}
+.fehlertext a{color:inherit}
+.fehlt{outline:3px solid var(--bad);outline-offset:1px;animation:fehltBlink .45s ease-in-out 3}
+@keyframes fehltBlink{50%{outline-color:transparent}}
+@media(prefers-reduced-motion:reduce){.fehlt{animation:none}}
