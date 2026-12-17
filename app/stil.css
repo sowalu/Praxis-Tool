@@ -341,3 +341,8 @@ dialog.breit{max-width:980px}
 #tPerson .lbl{display:block;font-size:14px;color:var(--mute);font-weight:600;margin-bottom:4px}
 #tPerson .form{grid-template-columns:1fr 1fr}
 @media(max-width:760px){.kal{gap:10px}.kkopf .row{gap:6px}.kkopf .btn{padding:8px 10px}}
+.hint.grenze>div{flex:1}
+.hint.grenze .balken{display:block;height:6px;border-radius:3px;background:var(--pane);margin-top:8px;overflow:hidden}
+.hint.grenze .balken i{display:block;height:100%;background:var(--acc)}
+.hint.grenze.ok .balken i{background:var(--ok)}
+.hint.grenze.bad .balken i{background:var(--bad)}

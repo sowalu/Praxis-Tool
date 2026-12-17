@@ -6,13 +6,14 @@ import {
   LEISTUNGEN_OHNE_VERORDNUNG, KASSEN, vorschlaege,
   euroZuCent, centZuEuro, bereinigeDoku, textSicher as esc, dokuAlsText,
   paket, zusammenfuehren, fingerabdruck, TERMINTYPEN, terminTyp, behandlungsVorgabe, vorschlaegeZuTermin,
+  GEWERBE, gewerbeVon, gewerbeDerPerson,
 } from './daten.js';
 import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern, entwuerfeLaden, entwurfSchreiben, entwurfLoeschen } from './speicher.js';
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 import {
   TYPEN, PRAXIS_ID, praxisSatz, praxisDaten, nummerTeile, naechsteNummer, doppelteNummern, ersetztDurch, rechnungenZu, belegNummer,
   faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, berichtigungEntwurf, papierHtml, zahlungKurz,
-  KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug,
+  KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug, umsatzGewerblich, grenzeStand, TOLERANZ_PROZENT,
 } from './rechnung.js';
 import { verbindungPruefen, buchungenAbholen, termintypenAbholen, arbeitszeitenAbholen, abgleichen, abholZeitraum, CalFehler } from './calcom.js';
 import {
@@ -139,8 +140,11 @@ const tageSeit = iso => (iso ? Math.floor((Date.now() - new Date(iso).getTime())
 const personen = () => gueltig(D, 'person');
 const pd = id => (nachId.get(id) ? aktuell(nachId.get(id)) : null);
 const name = p => [p.vorname, p.nachname].filter(Boolean).join(' ') || 'ohne Namen';
-const istKundin = p => p.typ === 'kundin';
+// Kasse für eine neue Akte: leer bei Termintypen ohne Verordnung.
+const kasseVorgabe = (leistung, ohneTyp = 'ÖGK') => { const x = terminTyp(leistung); return x ? (x.mitVerordnung ? 'ÖGK' : '') : ohneTyp; };
 const verordnungenVon = pid => gueltig(D, 'verordnung').filter(s => aktuell(s).personId === pid).sort((a, b) => (aktuell(b).datum || '').localeCompare(aktuell(a).datum || ''));
+// Leistungen aus Verordnungen und Behandlungen einer Akte, für die Suche in der Liste.
+const leistungenVon = pid => [...new Set([...verordnungenVon(pid).flatMap(s => leistungenLautVerordnung(aktuell(s))), ...behandlungenVon(pid).flatMap(s => aktuell(s).leistungen || [])])];
 const behandlungenVon = (pid, mitStorno = false) => D.filter(s => s.art === 'behandlung' && aktuell(s).personId === pid && (mitStorno || !aktuell(s).storniert))
   .sort((a, b) => (aktuell(b).datum + angelegtAm(b)).localeCompare(aktuell(a).datum + angelegtAm(a)));
 const anamneseVon = pid => D.find(s => s.art === 'anamnese' && aktuell(s).personId === pid) || null;
@@ -244,7 +248,7 @@ SEITEN.heute = () => {
     const z = v ? zaehler(D, v) : null;
     const ziel = p ? `#behandlung/${t.personId}` : '#';
     const vonCal = t.quelle === 'cal.com';
-    const unter = [v ? verordnungsText(aktuell(v)) : t.leistung || (p && istKundin(p) ? 'Kundin' : ''), vonCal && t.dauerMin && !String(t.leistung || '').includes(`${t.dauerMin} Min`) ? `${t.dauerMin} Min.` : '', vonCal ? 'Cal.com' : ''].filter(Boolean).join(' · ');
+    const unter = [v ? verordnungsText(aktuell(v)) : t.leistung || '', vonCal && t.dauerMin && !String(t.leistung || '').includes(`${t.dauerMin} Min`) ? `${t.dauerMin} Min.` : '', vonCal ? 'Cal.com' : ''].filter(Boolean).join(' · ');
     const anders = p && t.name && name(p).toLowerCase() !== t.name.toLowerCase() ? `<span class="m">gebucht als ${esc(t.name)}</span><br>` : '';
     return `<div class="term"><span class="t">${esc(t.uhrzeit || '')}</span><a href="${ziel}" ${p ? '' : `data-aktion="terminPerson" data-id="${s.id}"`} style="color:inherit;text-decoration:none"><span class="n">${esc(p ? name(p) : t.name || 'ohne Namen')}</span><br>${anders}<span class="m">${esc(unter)}${p ? '' : ' · <b>noch keine Akte</b>'}</span>${t.notiz ? `<br><span class="m notiz">„${esc(t.notiz)}“</span>` : ''}${t.toolNotiz ? `<br><span class="m notiz"><b>Notiz:</b> ${esc(t.toolNotiz)}</span>` : ''}${p && p.notiz ? `<br><span class="m notiz"><b>Zur Person:</b> ${esc(p.notiz)}</span>` : ''}</a><span class="row">${z ? zaehlerHtml(z) : ''}<button class="btn sm" type="button" data-aktion="terminPerson" data-id="${s.id}" title="Akte anlegen oder zuordnen">${p ? 'Zuordnung' : 'Akte …'}</button><button class="btn sm" type="button" data-aktion="terminAbsagen" data-id="${s.id}" title="Termin absagen">Absagen</button></span></div>`;
   }).join('');
@@ -526,12 +530,12 @@ function terminDialog(datum = heuteISO(), minute = null) {
     const neue = [];
     if (zustand.personId) t.personId = zustand.personId;
     else if (zustand.neu) {
-      const p = { vorname: String(fd.get('vorname') || '').trim(), nachname: String(fd.get('nachname') || '').trim(), telefon: String(fd.get('telefon') || '').trim(), email: String(fd.get('email') || '').trim(), typ: fd.get('typ') === 'kundin' ? 'kundin' : 'patientin' };
+      const p = { vorname: String(fd.get('vorname') || '').trim(), nachname: String(fd.get('nachname') || '').trim(), telefon: String(fd.get('telefon') || '').trim(), email: String(fd.get('email') || '').trim() };
       if (!p.vorname && !p.nachname) { toast('Bitte einen Namen eintragen.', true); return false; }
       if (fd.get('akte') === 'on') {
         const doppelt = personen().find(s => { const x = aktuell(s); return name(x).toLowerCase() === name(p).toLowerCase(); });
         if (doppelt && !confirm(`${name(p)} gibt es schon. Trotzdem eine zweite Akte anlegen?`)) return false;
-        const stamm = { vorname: p.vorname, nachname: p.nachname, geburtsdatum: '', svnr: '', kasse: p.typ === 'kundin' ? '' : 'ÖGK', telefon: p.telefon, email: p.email, adresse: '', notiz: '', typ: p.typ };
+        const stamm = { vorname: p.vorname, nachname: p.nachname, geburtsdatum: '', svnr: '', kasse: kasseVorgabe(t.leistung, ''), telefon: p.telefon, email: p.email, adresse: '', notiz: '' };
         const ps = neuerDatensatz('person', stamm);
         neue.push(ps);
         t.personId = ps.id;
@@ -544,12 +548,11 @@ function terminDialog(datum = heuteISO(), minute = null) {
     zeigen();
   });
   const box = f.querySelector('#tPerson');
-  const typVorgabe = () => { const x = terminTyp(f.leistung.value); return x ? x.typ : 'kundin'; };
   const personZeigen = () => {
     if (zustand.personId) { box.innerHTML = `<span class="lbl">Person</span><div class="gewaehlt"><span>${esc(name(pd(zustand.personId)))}</span><button type="button" class="btn sm" data-tp="andere">ändern</button></div>`; return; }
     if (zustand.neu) {
       box.innerHTML = `<span class="lbl">Neue Person</span><div class="form"><label>Vorname<input name="vorname" value="${esc(zustand.vorname || '')}"></label><label>Nachname<input name="nachname" value="${esc(zustand.nachname || '')}"></label><label>Telefon<input name="telefon" type="tel"></label><label>E-Mail (freiwillig)<input name="email" type="email"></label>
-      <label>Art<select name="typ"><option value="patientin" ${typVorgabe() === 'patientin' ? 'selected' : ''}>Patientin (mit Verordnung)</option><option value="kundin" ${typVorgabe() === 'kundin' ? 'selected' : ''}>Kundin (ohne Verordnung)</option></select></label><label class="check" style="align-self:end"><input type="checkbox" name="akte" checked> gleich eine Akte anlegen</label></div><button type="button" class="btn sm" data-tp="andere" style="margin-top:6px">doch bestehende Person suchen</button>`;
+      <label class="check" style="align-self:end"><input type="checkbox" name="akte" checked> gleich eine Akte anlegen</label></div><button type="button" class="btn sm" data-tp="andere" style="margin-top:6px">doch bestehende Person suchen</button>`;
       return;
     }
     box.innerHTML = `<span class="lbl">Person</span><input class="sucher" id="tSuche" placeholder="Name eintippen …" autocomplete="off"><div class="treffer" id="tTreffer"></div>`;
@@ -559,7 +562,7 @@ function terminDialog(datum = heuteISO(), minute = null) {
     const qq = q.trim().toLowerCase();
     const neu = `<button type="button" class="neu" data-tp="neu">+ Neue Person${q.trim() ? ` „${esc(q.trim())}“` : ''}</button>`;
     const l = qq ? personen().filter(s => name(aktuell(s)).toLowerCase().includes(qq)).sort((a, b) => name(aktuell(a)).localeCompare(name(aktuell(b)), 'de')).slice(0, 6) : [];
-    const knoepfe = l.map(s => { const v = laufendeVerordnung(D, s.id); const z = v ? zaehler(D, v) : null; return `<button type="button" data-tp="wahl" data-p="${s.id}">${esc(name(aktuell(s)))}${z ? ` <small>· Verordnung, ${z.offen} offen</small>` : istKundin(aktuell(s)) ? ' <small>· Kundin</small>' : ''}</button>`; }).join('');
+    const knoepfe = l.map(s => { const v = laufendeVerordnung(D, s.id); const z = v ? zaehler(D, v) : null; return `<button type="button" data-tp="wahl" data-p="${s.id}">${esc(name(aktuell(s)))}${z ? ` <small>· Verordnung, ${z.offen} offen</small>` : ''}</button>`; }).join('');
     f.querySelector('#tTreffer').innerHTML = qq ? knoepfe + neu : neu;
   };
   const warnZeigen = () => {
@@ -581,7 +584,6 @@ function terminDialog(datum = heuteISO(), minute = null) {
   });
   box.addEventListener('input', e => { if (e.target.id === 'tSuche') trefferZeigen(e.target.value); });
   for (const n of ['datum', 'uhrzeit', 'dauer']) f[n].addEventListener('input', warnZeigen);
-  f.leistung.addEventListener('change', () => { if (zustand.neu && f.typ) f.typ.value = typVorgabe(); });
   personZeigen();
   warnZeigen();
   setTimeout(() => f.querySelector('#tSuche')?.focus(), 0);
@@ -670,16 +672,18 @@ SEITEN.personen = () => {
   const zeilen = ps.map(({ s, p }) => {
     const v = laufendeVerordnung(D, s.id);
     const b = behandlungenVon(s.id)[0];
-    return `<tr data-typ="${istKundin(p) ? 'kundin' : 'patientin'}"><td data-l="Name"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${istKundin(p) ? ' <span class="pill">Kundin</span>' : ''}</td><td data-l="Geburtsdatum">${esc(datumText(p.geburtsdatum))}</td><td data-l="Kasse">${esc(istKundin(p) ? '' : p.kasse || '')}</td><td data-l="Serie">${v ? zaehlerHtml(zaehler(D, v)) : ''}</td><td data-l="Zuletzt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
+    const g = gewerbeDerPerson(D, s.id);
+    const gw = Object.keys(GEWERBE).filter(k => g[k]).join(' ');
+    return `<tr data-gewerbe="${gw}" data-such="${esc(leistungenVon(s.id).join(' '))}"><td data-l="Name"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}</td><td data-l="Geburtsdatum">${esc(datumText(p.geburtsdatum))}</td><td data-l="Kasse">${esc(p.kasse || '')}</td><td data-l="Serie">${v ? zaehlerHtml(zaehler(D, v)) : ''}</td><td data-l="Zuletzt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
   }).join('');
-  return `<div class="spread"><div><h1>Patientinnen und Kundinnen</h1><p class="sub">${ps.length} ${ps.length === 1 ? 'Akte' : 'Akten'}, nach Nachname sortiert</p></div><button class="btn pri" type="button" data-aktion="neuePerson">+ Neue Akte</button></div>
-  <div class="search"><span class="suchfeld"><input id="suche" type="search" placeholder="Name suchen …" aria-label="Name suchen" value="${esc(suche)}"><button type="button" class="suchweg" data-aktion="sucheLeeren" title="Suche löschen" aria-label="Suche löschen" ${suche ? '' : 'hidden'}>×</button></span><div class="chips">${[['alle', 'Alle'], ['patientin', 'Patientinnen'], ['kundin', 'Kundinnen']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
+  return `<div class="spread"><div><h1>KundInnen</h1><p class="sub">${ps.length} ${ps.length === 1 ? 'Akte' : 'Akten'}, nach Nachname sortiert</p></div><button class="btn pri" type="button" data-aktion="neuePerson">+ Neue Akte</button></div>
+  <div class="search"><span class="suchfeld"><input id="suche" type="search" placeholder="Name oder Leistung suchen …" aria-label="Name oder Leistung suchen" value="${esc(suche)}"><button type="button" class="suchweg" data-aktion="sucheLeeren" title="Suche löschen" aria-label="Suche löschen" ${suche ? '' : 'hidden'}>×</button></span><div class="chips">${[['alle', 'Alle'], ['heilmassage', 'Heilmassage'], ['gewerblich', 'Gewerblich']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
   ${ps.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Geburtsdatum</th><th>Kasse</th><th>Serie</th><th>Zuletzt</th></tr></thead><tbody>${zeilen}</tbody></table></div>` : '<p class="leer">Noch keine Akten. Leg mit „+ Neue Akte“ die erste an, oder lade eine Sicherung.</p>'}`;
 };
 
 function filterAnwenden() {
   const q = suche.trim().toLowerCase();
-  $$('tbody tr').forEach(r => { r.hidden = !(r.textContent.toLowerCase().includes(q) && (filter === 'alle' || r.dataset.typ === filter)); });
+  $$('tbody tr').forEach(r => { r.hidden = !((r.textContent + ' ' + (r.dataset.such || '')).toLowerCase().includes(q) && (filter === 'alle' || (r.dataset.gewerbe || '').split(' ').includes(filter))); });
 }
 
 // ----- Akte -----
@@ -693,8 +697,8 @@ function akteKopf(pid, mitForm) {
   const z = v ? zaehler(D, v) : null;
   const an = anamneseVon(pid);
   const ga = an ? (aktuell(an).gegenanzeigen || []) : [];
-  const sub = v ? esc(aktuell(v).diagnose || verordnungsText(aktuell(v))) : istKundin(p) ? 'Kundin, ohne Verordnung' : 'Keine laufende Verordnung';
-  return `<p class="sample" style="margin:0 0 8px"><a href="#personen" style="color:inherit">Patientinnen</a> / ${esc(name(p))}</p>
+  const sub = v ? esc(aktuell(v).diagnose || verordnungsText(aktuell(v))) : 'Keine laufende Verordnung';
+  return `<p class="sample" style="margin:0 0 8px"><a href="#personen" style="color:inherit">KundInnen</a> / ${esc(name(p))}</p>
   <div class="spread" style="margin-bottom:12px"><div><h1>${esc(name(p))}</h1><p class="sub" style="margin:0">${z && mitForm ? `Behandlung ${Math.min(z.gemacht + 1, z.gesamt)} von ${z.gesamt} · ` : ''}${sub}${ga.length ? ` · <span class="pill warn">${esc(ga.join(', '))}</span>` : ''}</p></div>
   <span class="row">${z ? zaehlerHtml(z) : ''}${mitForm ? '' : `<a class="btn pri" href="#behandlung/${pid}" style="text-decoration:none">Behandlung beginnen</a>`}<button class="btn" type="button" data-aktion="verordnung" data-p="${pid}">+ Verordnung</button></span></div>`;
 }
@@ -718,7 +722,7 @@ function verlaufHtml(pid) {
   return `<div class="list">${bs.map((s, i) => {
     const b = aktuell(s);
     const beleg = belegNummer(D, s);
-    const info = [b.leistungen.join(' + '), b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
+    const info = [GEWERBE[gewerbeVon(b)], b.leistungen.join(' + '), b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
     return `<details class="beh" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
     <div class="bbody"><div><div class="doc">${bereinigeDoku(b.doku) || '<span class="sample">Keine Doku.</span>'}</div>
     ${b.vermerk ? `<p class="sample">Vermerk für die Rechnung: ${esc(b.vermerk)}</p>` : ''}
@@ -791,21 +795,19 @@ function stammFelder(p = {}) {
     if (t === 'notiz') return `<label class="w">${l}<textarea name="notiz" rows="2" placeholder="gilt für alle Termine, z. B. kein Öl mit Duft">${esc(p.notiz || '')}</textarea></label>`;
     if (t === 'kasse') return `<label>${l}<select name="kasse"><option value="">keine</option>${KASSEN.map(x => `<option ${p.kasse === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
     return `<label>${l}<input name="${k}" type="${t || 'text'}" value="${esc(p[k] || '')}" ${k === 'vorname' || k === 'nachname' ? 'required' : ''} autocomplete="off"></label>`;
-  }).join('') + `<label>Art<select name="typ"><option value="patientin" ${p.typ !== 'kundin' ? 'selected' : ''}>Patientin (mit Verordnung)</option><option value="kundin" ${p.typ === 'kundin' ? 'selected' : ''}>Kundin (ohne Verordnung)</option></select></label>`;
+  }).join('');
 }
 
 function stammAusForm(f, roh = false) {
   const fd = new FormData(f);
   const p = {};
   for (const [k] of STAMM) p[k] = roh ? String(fd.get(k) || '') : String(fd.get(k) || '').trim();
-  p.typ = fd.get('typ') === 'kundin' ? 'kundin' : 'patientin';
   return p;
 }
 
 function stammGrund(alt) {
   const p = {};
   for (const [k] of STAMM) p[k] = String(alt[k] || '');
-  p.typ = alt.typ === 'kundin' ? 'kundin' : 'patientin';
   return p;
 }
 
@@ -814,7 +816,7 @@ function stammHtml(pid) {
   const p = aktuell(s);
   const e = entwuerfe.get(entwurfSchluessel('stamm', pid));
   if (stammEdit || e) return `<form id="stammForm" class="card" data-pid="${esc(pid)}">${e ? entwurfHinweis(e) : ''}<div class="form">${stammFelder(e ? { ...p, ...e.werte } : p)}</div><div class="row" style="margin-top:12px"><button class="btn" type="button" data-aktion="stammAbbrechen">Abbrechen</button><button class="btn pri" type="submit">Stammdaten speichern</button></div></form>`;
-  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Art<b>${istKundin(p) ? 'Kundin' : 'Patientin'}</b></div></div>
+  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}</div>
   <div class="facts" style="grid-template-columns:minmax(0,1fr)"><div>Notiz zur Person<b style="white-space:pre-wrap">${esc(p.notiz || '') || '<span class="sample">keine</span>'}</b></div></div>
   <div class="row" style="margin-top:12px"><button class="btn sm" type="button" data-aktion="stammAendern">Stammdaten ändern</button></div></div>`;
 }
@@ -1138,12 +1140,25 @@ SEITEN.rechnungen = () => {
   const faellig = faelligeSammelrechnungen(D);
   const doppelt = doppelteNummern(D);
   return `<div class="spread"><div><h1>Rechnungen</h1><p class="sub">Eine Nummernreihe für alle Belege, jedes Jahr wieder ab 001. Nächste Nummer: <b>${esc(naechsteNummer(D, jahr, pr.nummerAb))}</b></p></div><button class="btn" type="button" data-aktion="kleinFrei">+ Kleinbetragsrechnung</button></div>
+  ${grenzeHtml(jahr)}
   ${!pr.name || !pr.adresse ? '<div class="hint bad" style="margin-bottom:12px"><div><b>Praxis-Daten fehlen</b><span>Name und Adresse stehen auf jeder Rechnung. <a href="#praxis">Praxis-Daten eintragen</a></span></div></div>' : ''}
   ${doppelt.length ? `<div class="hint bad" style="margin-bottom:12px"><div><b>Nummer doppelt vergeben: ${esc(doppelt.join(', '))}</b><span>Das passiert, wenn auf zwei Geräten gleichzeitig ausgestellt wird. Stell Rechnungen nur auf einem Gerät aus und korrigiere eine der beiden.</span></div></div>` : ''}
   ${faellig.length ? `<h2 style="margin-top:0">Fällig</h2><div class="list" style="margin-bottom:20px">${faellig.map(v => { const x = aktuell(v); return `<div class="hint"><div><b>${esc(name(pd(x.personId) || {}))}: Sammelrechnung</b><span>Serie abgeschlossen, Verordnung vom ${esc(datumText(x.datum))}</span></div><button class="btn sm acc" type="button" data-aktion="rechnungNeu" data-typ="sammel" data-id="${v.id}">Erstellen</button></div>`; }).join('')}</div>` : ''}
   <div class="chips" style="margin-bottom:14px">${filter.map(([k, l]) => `<button type="button" class="chip ${rFilter === k ? 'on' : ''}" data-rfilter="${k}">${l}</button>`).join('')}</div>
   ${rechnungsTabelle(liste, alle.length ? 'Keine Rechnung in dieser Auswahl.' : 'Noch keine Rechnung. Belege entstehen in der Akte: bei einer Behandlung „Zahlungsbestätigung“ oder „Kleinbetragsrechnung“, bei einer Verordnung „Sammelrechnung“.')}`;
 };
+
+function grenzeHtml(jahr) {
+  const g = grenzeStand(umsatzGewerblich(D, jahr));
+  const klasse = { ok: 'ok', nah: '', ueber: 'bad', ueberToleranz: 'bad' }[g.stufe];
+  const text = {
+    ok: `Kleinunternehmergrenze. Heilmassage zählt nicht mit. Noch ${centZuEuro(g.grenzeCent - g.cent)} frei.`,
+    nah: `Die Grenze ist bald erreicht, noch ${centZuEuro(g.grenzeCent - g.cent)} frei. Am besten mit der Steuerberaterin besprechen.`,
+    ueber: `Über der Grenze. Bis ${centZuEuro(g.toleranzCent)} (${TOLERANZ_PROZENT} %) bleiben Rechnungen bis Jahresende ohne Umsatzsteuer. Bitte mit der Steuerberaterin besprechen.`,
+    ueberToleranz: `Mehr als ${TOLERANZ_PROZENT} % über der Grenze: Ab jetzt sind Rechnungen umsatzsteuerpflichtig. Bitte mit der Steuerberaterin klären.`,
+  }[g.stufe];
+  return `<div class="hint grenze ${klasse}" style="margin-bottom:12px"><div><b>Gewerbliche Massage ${jahr}: ${centZuEuro(g.cent)} von ${centZuEuro(g.grenzeCent)}</b><span>${text}</span><span class="balken"><i style="width:${Math.min(100, g.prozent)}%"></i></span></div></div>`;
+}
 
 SEITEN.rechnung = id => {
   const s = rSatz(id);
@@ -1631,8 +1646,7 @@ function ladenBestaetigen(p, zusammen, bericht) {
 // ---------- Dialoge für Einträge ----------
 
 function personDialog(vorgabe = {}, nachher) {
-  const start = { typ: 'patientin', ...vorgabe };
-  if (start.kasse === undefined) start.kasse = start.typ === 'kundin' ? '' : 'ÖGK';
+  const start = { kasse: 'ÖGK', ...vorgabe };
   dialog(`<h2 style="margin-top:0">Neue Akte</h2><div class="form">${stammFelder(start)}</div>${dialogKnoepfe('Anlegen')}`, async f => {
     const p = stammAusForm(f);
     const doppelt = personen().find(s => { const x = aktuell(s); return x.vorname.toLowerCase() === p.vorname.toLowerCase() && x.nachname.toLowerCase() === p.nachname.toLowerCase() && (x.geburtsdatum || '') === (p.geburtsdatum || ''); });
@@ -1724,7 +1738,7 @@ function terminZuordnenDialog(s) {
   if (loesen) loesen.onclick = async () => { try { $('#dlg').close(); await zuordnen(s, null); } catch (err) { zeigeFehler(err); } };
   f.querySelector('#neueAusTermin').onclick = () => {
     const [vorname, ...rest] = (t.name || '').trim().split(/\s+/);
-    setTimeout(() => personDialog({ vorname, nachname: rest.join(' '), email: t.email || '', telefon: t.telefon || '', typ: typ ? typ.typ : 'patientin' }, async p => {
+    setTimeout(() => personDialog({ vorname, nachname: rest.join(' '), email: t.email || '', telefon: t.telefon || '', kasse: kasseVorgabe(t.leistung) }, async p => {
       await speichern([neueFassung(nachId.get(s.id), { ...aktuell(nachId.get(s.id)), personId: p.id, zuordnungHaendisch: true })]);
       location.hash = `#behandlung/${p.id}`;
     }), 0);
@@ -1888,7 +1902,7 @@ document.addEventListener('submit', async e => {
     try {
       const pid = aktePid();
       const s = nachId.get(pid);
-      const neu = stammAusForm(f);
+      const neu = { ...aktuell(s), ...stammAusForm(f) };
       if (JSON.stringify(neu) !== JSON.stringify(aktuell(s))) { await speichern([neueFassung(s, neu)]); toast('Stammdaten gespeichert.'); }
       const sk = entwurfSchluessel('stamm', pid);
       entwurfAblegen(sk, null);
