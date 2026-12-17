@@ -1,0 +1,13 @@
+{
+  "name": "Praxis-Tool",
+  "short_name": "Praxis-Tool",
+  "lang": "de",
+  "start_url": "./",
+  "display": "browser",
+  "background_color": "#ffffff",
+  "theme_color": "#0E4A56",
+  "icons": [
+    { "src": "app/bilder/symbol-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "app/bilder/symbol-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
