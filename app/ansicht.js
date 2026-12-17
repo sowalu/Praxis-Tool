@@ -12,7 +12,7 @@ import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaf
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 import {
   TYPEN, PRAXIS_ID, praxisSatz, praxisDaten, nummerTeile, naechsteNummer, doppelteNummern, ersetztDurch, rechnungenZu, belegNummer,
-  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, berichtigungEntwurf, papierHtml, zahlungKurz,
+  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, berichtigungEntwurf, papierHtml, zahlungKurz,
   KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug, umsatzGewerblich, grenzeStand, TOLERANZ_PROZENT,
 } from './rechnung.js';
 import { verbindungPruefen, buchungenAbholen, termintypenAbholen, arbeitszeitenAbholen, abgleichen, abholZeitraum, CalFehler } from './calcom.js';
@@ -201,6 +201,21 @@ function dialog(html, beiAbsenden) {
   return f;
 }
 const dialogKnoepfe = (ok = 'Speichern') => `<div class="save"><button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn pri" value="ok">${ok}</button></div>`;
+
+// Nachfrage im Stil des Tools. Liefert true, wenn der Hauptknopf gedrückt wurde.
+// gefahr: roter Knopf, „Zurück“ ist vorgewählt. Escape heißt immer „Zurück“.
+function frage({ titel, text = '', html = '', ja, nein = 'Zurück', gefahr = false }) {
+  let d = $('#frage');
+  if (!d) { d = document.createElement('dialog'); d.id = 'frage'; d.className = 'frage'; document.body.append(d); }
+  d.innerHTML = `<form method="dialog" class="dl"><h2>${esc(titel)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${html}
+  <div class="save"><button class="btn" value="nein">${esc(nein)}</button><button class="btn ${gefahr ? 'bad' : 'pri'}" value="ja">${esc(ja)}</button></div></form>`;
+  return new Promise(fertig => {
+    d.returnValue = '';
+    d.addEventListener('close', () => fertig(d.returnValue === 'ja'), { once: true });
+    d.showModal();
+    d.querySelector(gefahr ? 'button[value=nein]' : 'button[value=ja]').focus();
+  });
+}
 
 function zeigeFehler(err) {
   console.error(err);
@@ -553,7 +568,7 @@ function terminDialog(datum = heuteISO(), minute = null) {
       if (!p.vorname && !p.nachname) { toast('Bitte einen Namen eintragen.', true); return false; }
       if (fd.get('akte') === 'on') {
         const doppelt = personen().find(s => { const x = aktuell(s); return name(x).toLowerCase() === name(p).toLowerCase(); });
-        if (doppelt && !confirm(`${name(p)} gibt es schon. Trotzdem eine zweite Akte anlegen?`)) return false;
+        if (doppelt && !await frage({ titel: 'Zweite Akte anlegen?', text: `${name(p)} gibt es schon.`, ja: 'Zweite Akte anlegen' })) return false;
         const stamm = { vorname: p.vorname, nachname: p.nachname, geburtsdatum: '', svnr: '', kasse: kasseVorgabe(t.leistung, ''), telefon: p.telefon, email: p.email, adresse: '', notiz: '' };
         const ps = neuerDatensatz('person', stamm);
         neue.push(ps);
@@ -1094,7 +1109,7 @@ async function behandlungSpeichern() {
     toast('Gespeichert.');
   } else {
     if (form.vId && form.aufVerordnung && zaehler(D, nachId.get(form.vId)).fertig) {
-      if (!confirm('Die Serie dieser Verordnung ist schon voll. Trotzdem darauf buchen?')) return;
+      if (!await frage({ titel: 'Serie schon voll', text: 'Alle Behandlungen dieser Verordnung sind schon eingetragen. Trotzdem darauf buchen?', ja: 'Trotzdem buchen' })) return;
     }
     await speichern([neuerDatensatz('behandlung', daten)]);
     const z = daten.verordnungId ? zaehler(D, nachId.get(daten.verordnungId)) : null;
@@ -1197,11 +1212,38 @@ SEITEN.rechnung = id => {
   ${papierHtml(r, inh)}${hinweis}`;
 };
 
+const rechnungSatz = daten => neuerDatensatz('rechnung', { status: 'entwurf', nummer: null, ausgestelltAm: null, personId: null, verordnungId: null, behandlungIds: [], mitNamen: false, berichtigt: null, inhalt: null, ...daten });
+
 async function rechnungAnlegen(daten) {
-  const s = neuerDatensatz('rechnung', { status: 'entwurf', nummer: null, ausgestelltAm: null, personId: null, verordnungId: null, behandlungIds: [], mitNamen: false, berichtigt: null, inhalt: null, ...daten });
+  const s = rechnungSatz(daten);
   await speichern([s]);
   location.hash = `#rechnung/${s.id}`;
   return s;
+}
+
+// Das Wichtigste, das gedruckt wird, als Übersicht vor dem Ausstellen.
+function ausstellenUebersicht(r) {
+  const inh = r.inhalt;
+  const z = (k, v) => (v ? `<tr><th>${k}</th><td>${v}</td></tr>` : '');
+  const p = inh.person, v = inh.verordnung, ps = inh.positionen;
+  const hb = ps.reduce((a, x) => a + (Number(x.hausbesuchCent) || 0), 0);
+  const zahlung = x => esc(zahlungKurz(x.zahlung));
+  let reihen = z('Nummer', `<b>${esc(r.nummer)}</b>`);
+  if (r.typ === 'sammel') {
+    reihen += z('Patientin', p ? [esc(p.name), p.svnr && `SV-Nr. ${esc(p.svnr)}`, esc(p.kasse)].filter(Boolean).join(' · ') : '');
+    reihen += z('Verordnung', v ? [v.datum && `vom ${esc(datumText(v.datum))}`, `${ps.length} von ${v.anzahl || ps.length} Behandlungen`].filter(Boolean).join(', ') : '');
+    reihen += z('Termine', ps.map(x => `${esc(datumText(x.datum).slice(0, 6))} ${zahlung(x)}`).join(' · '));
+  } else {
+    const x = ps[0];
+    reihen += z(r.typ === 'klein' ? 'Name' : 'Person', p ? esc(p.name) : (r.typ === 'klein' ? 'ohne Namen' : ''));
+    reihen += z('Behandlung', `${esc(datumText(x.datum))} · ${esc(x.text)}`);
+    reihen += z('Zahlung', zahlung(x));
+  }
+  reihen += z(r.typ === 'sammel' ? 'Summe' : 'Betrag', `<b>${esc(centZuEuro(summeCent(inh)))}</b>${hb ? ` (davon Hausbesuch ${esc(centZuEuro(hb))})` : ''}`);
+  const punkte = pruefpunkte(r, inh);
+  return `<table class="uebersicht">${reihen}</table>
+  ${punkte.length ? `<div class="hint"><div><b>Bitte prüfen</b><span>${punkte.map(esc).join('<br>')}</span></div></div>` : ''}
+  <p class="sample">Danach lässt sich die Rechnung nur noch über „Korrigieren“ ändern.</p>`;
 }
 
 const RECHNUNG_AKTIONEN = {
@@ -1225,14 +1267,14 @@ const RECHNUNG_AKTIONEN = {
   },
   async rechnungVerwerfen(a) {
     const s = rSatz(a.dataset.id);
-    if (!confirm('Diesen Entwurf verwerfen? Er verschwindet aus der Liste.')) return;
+    if (!await frage({ titel: 'Entwurf verwerfen?', text: 'Er verschwindet aus der Liste.', ja: 'Verwerfen', gefahr: true })) return;
     await speichern([neueFassung(s, { ...aktuell(s), storniert: true })]);
     toast('Entwurf verworfen.');
     location.hash = '#rechnungen';
   },
   async rechnungNeuBilden(a) {
     const s = rSatz(a.dataset.id);
-    if (!confirm('Den Text neu aus der Akte bilden? Deine Änderungen an diesem Entwurf gehen verloren.')) return;
+    if (!await frage({ titel: 'Text neu aus der Akte bilden?', text: 'Deine Änderungen an diesem Entwurf gehen verloren.', ja: 'Neu bilden', gefahr: true })) return;
     await speichern([neueFassung(s, { ...aktuell(s), inhalt: null })]);
     zeigen();
   },
@@ -1240,7 +1282,7 @@ const RECHNUNG_AKTIONEN = {
   async rechnungAusstellen(a) {
     const s = rSatz(a.dataset.id);
     const neu = ausstellen(D, aktuell(s), heuteISO());
-    if (!confirm(`Als Nummer ${neu.nummer} ausstellen? Danach lässt sich die Rechnung nur noch über „Korrigieren“ ändern.`)) return;
+    if (!await frage({ titel: `${rTitel(neu)} ausstellen?`, html: ausstellenUebersicht(neu), ja: 'Ausstellen' })) return;
     await speichern([neueFassung(s, neu)]);
     toast(`Ausgestellt: ${neu.nummer}.`);
     zeigen();
@@ -1249,9 +1291,7 @@ const RECHNUNG_AKTIONEN = {
     const s = rSatz(a.dataset.id);
     const offen = gueltig(D, 'rechnung').find(x => aktuell(x).status === 'entwurf' && aktuell(x).berichtigt?.altId === s.id);
     if (offen) { location.hash = `#rechnung/${offen.id}`; return; }
-    if (!confirm(`Rechnung ${aktuell(s).nummer} korrigieren? Es entsteht eine berichtigte Rechnung mit neuer Nummer und Verweis auf die alte. Die alte bleibt unverändert.`)) return;
-    const neu = await rechnungAnlegen(berichtigungEntwurf(s.id, aktuell(s)));
-    setTimeout(() => rechnungBearbeitenDialog(nachId.get(neu.id)), 0);
+    rechnungBearbeitenDialog(rechnungSatz(berichtigungEntwurf(s.id, aktuell(s))), true);
   },
   drucken: () => window.print(),
   tarifeBearbeiten: () => tarifeDialog(),
@@ -1259,7 +1299,8 @@ const RECHNUNG_AKTIONEN = {
 
 const euroFeld = c => (c == null ? '' : centZuEuro(c).replace(' €', '').replace(/\./g, ''));
 
-function rechnungBearbeitenDialog(s) {
+// neu: der Satz ist noch nicht gespeichert und entsteht erst mit „Übernehmen“.
+function rechnungBearbeitenDialog(s, neu = false) {
   const r = aktuell(s);
   const inh = JSON.parse(JSON.stringify(rechnungsInhalt(D, r, heuteISO())));
   const sammel = r.typ === 'sammel';
@@ -1275,7 +1316,7 @@ function rechnungBearbeitenDialog(s) {
     <label>Hausbesuch €<input name="p_hausbesuch" inputmode="decimal" value="${esc(euroFeld(x.hausbesuchCent))}"></label>
     <label class="lang">Vermerk<input name="p_vermerk" value="${esc(x.vermerk)}"></label>
     ${sammel ? '<button type="button" class="btn sm" data-weg aria-label="Zeile entfernen">×</button>' : ''}</div>`;
-  const f = dialog(`<h2 style="margin-top:0">${esc(rTitel(r))} bearbeiten</h2>
+  const f = dialog(`<h2 style="margin-top:0">${esc(rTitel(r))} ${neu ? 'anlegen' : 'bearbeiten'}</h2>${neu && r.berichtigt ? `<p class="sample">Es entsteht eine berichtigte Rechnung mit neuer Nummer und Verweis auf Nr. ${esc(r.berichtigt.altNummer)}. Die alte bleibt unverändert.</p>` : ''}
   <div class="form">
    ${r.berichtigt ? `<label class="w">Grund der Berichtigung<input name="grund" required value="${esc(r.berichtigt.grund)}" placeholder="z. B. Datum der 4. Behandlung richtiggestellt"></label>` : ''}
    <label>Rechnungsdatum<input type="date" name="datum" required value="${esc(inh.datum)}"></label>
@@ -1284,7 +1325,7 @@ function rechnungBearbeitenDialog(s) {
    ${v && r.typ !== 'klein' ? `<label>Verordnung vom<input type="date" name="v_datum" value="${esc(v.datum)}"></label><label>Ärztin<input name="v_aerztin" value="${esc(v.aerztin)}"></label>${sammel ? `<label class="w">Diagnose<input name="v_diagnose" value="${esc(v.diagnose)}"></label><label class="w">Leistung je Termin<input name="v_leistung" value="${esc(v.leistung)}"></label>` : ''}` : ''}
    <div class="w"><span class="sample">Positionen</span><div id="pzeilen" class="list" style="margin-top:4px">${inh.positionen.map(zeile).join('')}</div>${sammel ? '<button type="button" class="btn sm" id="pDazu" style="margin-top:6px">+ Termin</button>' : ''}</div>
    <label class="w">Steuerhinweis<input name="steuer" value="${esc(inh.steuerhinweis)}"></label>
-  </div>${dialogKnoepfe('Übernehmen')}`, async f => {
+  </div>${dialogKnoepfe(neu ? 'Anlegen' : 'Übernehmen')}`, async f => {
     const fd = new FormData(f);
     const alle = k => fd.getAll(k).map(x => String(x).trim());
     const datum = alle('p_datum'), text = alle('p_text'), dauer = alle('p_dauer'), zahlung = alle('p_zahlung'), beleg = alle('p_beleg'), betrag = alle('p_betrag'), hb = alle('p_hausbesuch'), vermerk = alle('p_vermerk');
@@ -1302,9 +1343,10 @@ function rechnungBearbeitenDialog(s) {
     const person = r.typ === 'klein' && !nm ? null : { name: nm, adresse: sammel ? String(fd.get('adresse') || '').trim() : '', geburtsdatum: sammel ? String(fd.get('geburtsdatum') || '') : '', svnr: sammel ? String(fd.get('svnr') || '').trim() : '', kasse: sammel ? String(fd.get('kasse') || '').trim() : '' };
     const verordnung = v && r.typ !== 'klein' ? { ...v, datum: String(fd.get('v_datum') || ''), aerztin: String(fd.get('v_aerztin') || '').trim(), ...(sammel ? { diagnose: String(fd.get('v_diagnose') || '').trim(), leistung: String(fd.get('v_leistung') || '').trim() } : {}) } : v;
     const inhalt = { ...inh, datum: String(fd.get('datum')), person, verordnung, positionen, steuerhinweis: String(fd.get('steuer') || '').trim() };
-    const neu = { ...aktuell(s), inhalt, mitNamen: r.typ === 'klein' ? !!person : r.mitNamen };
-    if (r.berichtigt) neu.berichtigt = { ...r.berichtigt, grund: String(fd.get('grund') || '').trim() };
-    await speichern([neueFassung(s, neu)]);
+    const daten = { ...aktuell(s), inhalt, mitNamen: r.typ === 'klein' ? !!person : r.mitNamen };
+    if (r.berichtigt) daten.berichtigt = { ...r.berichtigt, grund: String(fd.get('grund') || '').trim() };
+    if (neu) { await rechnungAnlegen(daten); toast('Berichtigte Rechnung angelegt.'); return; }
+    await speichern([neueFassung(s, daten)]);
     toast('Übernommen.');
     zeigen();
   });
@@ -1432,7 +1474,7 @@ function tarifeDialog() {
   });
   $('#dlg').className = 'breit';
   f.querySelector('#tarifVorgabe').onclick = async () => {
-    if (!confirm('Alle Tarife auf den WKO-Stand 2026 zurücksetzen?')) return;
+    if (!await frage({ titel: 'Tarife zurücksetzen?', text: 'Alle Tarife werden auf den WKO-Stand 2026 gesetzt. Deine Änderungen gehen verloren.', ja: 'Zurücksetzen', gefahr: true })) return;
     $('#dlg').close();
     try { await tarifeSpeichern(null); } catch (err) { zeigeFehler(err); }
   };
@@ -1675,7 +1717,7 @@ function personDialog(vorgabe = {}, nachher) {
   dialog(`<h2 style="margin-top:0">Neue Akte</h2><div class="form">${stammFelder(start)}</div>${dialogKnoepfe('Anlegen')}`, async f => {
     const p = stammAusForm(f);
     const doppelt = personen().find(s => { const x = aktuell(s); return x.vorname.toLowerCase() === p.vorname.toLowerCase() && x.nachname.toLowerCase() === p.nachname.toLowerCase() && (x.geburtsdatum || '') === (p.geburtsdatum || ''); });
-    if (doppelt && !confirm(`${name(p)} gibt es schon. Trotzdem eine zweite Akte anlegen?`)) return false;
+    if (doppelt && !await frage({ titel: 'Zweite Akte anlegen?', text: `${name(p)} gibt es schon.`, ja: 'Zweite Akte anlegen' })) return false;
     const s = neuerDatensatz('person', p);
     await speichern([s]);
     toast('Akte angelegt.');
@@ -1872,7 +1914,7 @@ document.addEventListener('click', async e => {
     else if (k === 'calPruefen') {
       try { const konto = await verbindungPruefen(meta.calSchluessel); toast(`Verbindung klappt${konto ? ' (' + konto + ')' : ''}.`); } catch (err) { toast(err.message, true); }
     } else if (k === 'calEntfernen') {
-      if (!confirm('Cal.com-Schlüssel aus diesem Browser entfernen? Bereits abgeholte Termine bleiben.')) return;
+      if (!await frage({ titel: 'Cal.com-Schlüssel entfernen?', text: 'Der Schlüssel wird aus diesem Browser gelöscht. Bereits abgeholte Termine bleiben.', ja: 'Entfernen', gefahr: true })) return;
       meta.calSchluessel = null; await metaSchreiben('calSchluessel', null);
       toast('Schlüssel entfernt.'); zeigen();
     }
@@ -1881,14 +1923,14 @@ document.addEventListener('click', async e => {
     else if (k === 'stammAbbrechen') {
       const sf = $('#stammForm');
       const sk = entwurfSchluessel('stamm', sf.dataset.pid);
-      if (JSON.stringify(stammAusForm(sf)) !== JSON.stringify(stammGrund(aktuell(nachId.get(sf.dataset.pid)))) && !confirm('Deine Änderungen an den Stammdaten verwerfen?')) return;
+      if (JSON.stringify(stammAusForm(sf)) !== JSON.stringify(stammGrund(aktuell(nachId.get(sf.dataset.pid)))) && !await frage({ titel: 'Änderungen verwerfen?', text: 'Deine Änderungen an den Stammdaten gehen verloren.', ja: 'Verwerfen', gefahr: true })) return;
       stammEdit = false; entwurfAblegen(sk, null); akteInhaltNeu(sk);
     } else if (k === 'behandlungAbbrechen') {
-      if (JSON.stringify(behandlungStand()) !== JSON.stringify(form.grund) && !confirm('Deine Eingaben zu dieser Behandlung verwerfen?')) return;
+      if (JSON.stringify(behandlungStand()) !== JSON.stringify(form.grund) && !await frage({ titel: 'Eingaben verwerfen?', text: 'Deine Eingaben zu dieser Behandlung gehen verloren.', ja: 'Verwerfen', gefahr: true })) return;
       behandlungFertig();
       location.hash = `#akte/${form.pid}`;
     } else if (k === 'entwurfVerwerfen') {
-      if (!confirm('Entwurf verwerfen? Deine Eingaben gehen verloren.')) return;
+      if (!await frage({ titel: 'Entwurf verwerfen?', text: 'Deine Eingaben gehen verloren.', ja: 'Verwerfen', gefahr: true })) return;
       const sk = a.dataset.k;
       if (sk.startsWith('stamm/')) stammEdit = false;
       entwurfAblegen(sk, null);
@@ -1904,14 +1946,14 @@ document.addEventListener('click', async e => {
     else if (k === 'terminAbsagen') {
       const s = nachId.get(a.dataset.id);
       const vonCal = aktuell(s).quelle === 'cal.com';
-      if (!confirm(vonCal ? 'Termin im Tool absagen? In Cal.com bleibt er bestehen. Absagen in Cal.com machst du dort.' : 'Termin absagen?')) return;
+      if (!await frage({ titel: 'Termin absagen?', text: vonCal ? 'Er wird im Tool abgesagt. In Cal.com bleibt er bestehen, dort sagst du ihn selbst ab.' : '', ja: 'Absagen', gefahr: true })) return;
       await speichern([neueFassung(s, { ...aktuell(s), storniert: true, ...(vonCal ? { imToolAbgesagt: true } : {}) })]);
       toast('Termin abgesagt.'); zeigen();
     } else if (k === 'terminPerson') {
       e.preventDefault();
       terminZuordnenDialog(nachId.get(a.dataset.id));
     } else if (k === 'stornieren') {
-      if (!confirm('Diese Behandlung stornieren? Sie zählt dann nicht mehr zur Serie, bleibt aber in der Akte sichtbar.')) return;
+      if (!await frage({ titel: 'Behandlung stornieren?', text: 'Sie zählt dann nicht mehr zur Serie, bleibt aber in der Akte sichtbar.', ja: 'Stornieren', gefahr: true })) return;
       const s = nachId.get(form.bid);
       await speichern([neueFassung(s, { ...aktuell(s), storniert: true })]);
       behandlungFertig();

@@ -237,6 +237,36 @@ export function ausstellen(datensaetze, r, heute) {
   return { ...r, status: 'ausgestellt', nummer, ausgestelltAm: heute, inhalt, behandlungIds };
 }
 
+// Was vor dem Ausstellen auffallen sollte. Hindert nicht am Ausstellen.
+export function pruefpunkte(r, inhalt) {
+  const punkte = [];
+  const pr = inhalt.praxis || {};
+  if (!pr.name) punkte.push('Dein Name fehlt in den Praxis-Daten.');
+  if (!pr.adresse) punkte.push('Die Adresse fehlt in den Praxis-Daten.');
+  if (!pr.iban) punkte.push('Die Bankverbindung fehlt in den Praxis-Daten.');
+  if (r.typ === 'sammel') {
+    const p = inhalt.person;
+    if (!p) punkte.push('Die Rechnung hat keine Patientin.');
+    else {
+      if (!p.svnr) punkte.push('Die SV-Nr. fehlt.');
+      if (!p.geburtsdatum) punkte.push('Das Geburtsdatum fehlt.');
+      if (!p.kasse) punkte.push('Die Kasse fehlt.');
+      if (!p.adresse) punkte.push('Die Adresse der Patientin fehlt.');
+    }
+    const v = inhalt.verordnung;
+    if (!v) punkte.push('Die Verordnung fehlt.');
+    else if (v.anzahl && inhalt.positionen.length < v.anzahl) punkte.push(`Erst ${inhalt.positionen.length} von ${v.anzahl} Behandlungen.`);
+  }
+  const mehrere = inhalt.positionen.length > 1;
+  inhalt.positionen.forEach((x, i) => {
+    const wer = mehrere ? `Behandlung ${i + 1} hat` : 'Die Behandlung hat';
+    if (!x.zahlung) punkte.push(`${wer} keine Zahlungsart.`);
+    if (!positionSumme(x)) punkte.push(`${wer} keinen Betrag.`);
+    if (r.typ === 'sammel' && !String(x.beleg || '').trim()) punkte.push(`${wer} keine Beleg-Nr.`);
+  });
+  return punkte;
+}
+
 // Entwurf für die Berichtigung einer ausgestellten Rechnung.
 export function berichtigungEntwurf(altId, alt) {
   if (alt.status !== 'ausgestellt') throw new Error('Nur ausgestellte Rechnungen werden korrigiert.');
