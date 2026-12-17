@@ -153,7 +153,8 @@ const behandlungenVon = (pid, mitStorno = false) => D.filter(s => s.art === 'beh
   .sort((a, b) => (aktuell(b).datum + angelegtAm(b)).localeCompare(aktuell(a).datum + angelegtAm(a)));
 const anamneseVon = pid => D.find(s => s.art === 'anamnese' && aktuell(s).personId === pid) || null;
 
-const FARBEN = [['rot', 'Schmerz'], ['blau', 'Schwellung'], ['lila', 'Verspannung'], ['grau', 'Taubheit'], ['gruen', 'Narbe']];
+// Farbe, Name, Kurzname für schmale Ansichten
+const FARBEN = [['rot', 'Schmerz', 'Schmerz'], ['blau', 'Schwellung', 'Schwell.'], ['lila', 'Verspannung', 'Versp.'], ['grau', 'Taubheit', 'Taub'], ['gruen', 'Narbe', 'Narbe']];
 const farbWert = c => getComputedStyle(document.documentElement).getPropertyValue('--' + c).trim();
 const FIG_H = 233.5;
 
@@ -1208,12 +1209,11 @@ SEITEN.behandlung = (pid, bid) => {
    <div class="ed" id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Doku" data-ph="Was ist dir heute aufgefallen? Befund, Behandlung, Reaktion …">${bereinigeDoku(w.doku)}</div>
    ${vorige.length ? `<details style="border-top:1px solid var(--line);padding:8px 16px"><summary class="sample" style="cursor:pointer">Letzte Behandlungen lesen</summary>${vorige.slice(0, 3).map(s => `<div class="alt"><div class="zeit">${esc(datumText(aktuell(s).datum))}</div><div class="doc">${bereinigeDoku(aktuell(s).doku)}</div></div>`).join('')}</details>` : ''}
    </section>
-   <section class="panel"><div class="tool" id="palette">${FARBEN.map(([c, l], i) => `<button type="button" class="sw ${i === 0 ? 'on' : ''}" style="background:var(--${c})" data-farbe="${c}" title="${l}" aria-label="${l}"></button>`).join('')}
-    <select id="staerke" aria-label="Stiftstärke" style="min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg)"><option value="6">dünn</option><option value="10" selected>mittel</option><option value="18">breit</option></select>
-    <button type="button" id="radierer">Radierer</button><button type="button" id="zurueck" title="Rückgängig" aria-label="Rückgängig">↶</button><button type="button" id="leeren">Leeren</button></div>
-    <div class="schmerz" id="schmerzBox"><b id="schmerzTitel">Schmerz</b><span class="stufen" role="group" aria-labelledby="schmerzTitel">${Array.from({ length: 11 }, (_, i) => `<button type="button" data-s="${i}" aria-label="Schmerz ${i} von 10">${i}</button>`).join('')}</span><span class="sample" id="schmerzWert"></span></div>
-    <div class="legend">${FARBEN.map(([c, l]) => `<span style="--c:var(--${c})">${l}</span>`).join('')}${form.geist.length ? '<label style="margin-left:auto;display:flex;gap:6px;align-items:center"><input type="checkbox" id="geistZeigen" checked> letztes Mal blass zeigen</label>' : ''}</div>
+   <section class="panel zeichenfeld"><div class="tool zeichnen" id="palette"><span class="farben">${FARBEN.map(([c, l, k], i) => `<button type="button" class="sw ${i === 0 ? 'on' : ''}" style="background:var(--${c})" data-farbe="${c}" title="${l}" aria-label="${l}"><span class="lang">${l}</span><span class="kurz" aria-hidden="true">${k}</span></button>`).join('')}</span>
+    <span class="werkzeuge"><select id="staerke" aria-label="Stiftstärke"><option value="6">dünn</option><option value="10" selected>mittel</option><option value="18">breit</option></select><button type="button" id="radierer">Radierer</button><button type="button" id="zurueck" title="Rückgängig" aria-label="Rückgängig">↶</button><button type="button" id="leeren">Leeren</button></span></div>
+    ${form.geist.length ? '<label class="geistzeile"><input type="checkbox" id="geistZeigen" checked> letztes Mal blass zeigen</label>' : ''}
     <div class="figs">${['v', 'h'].map(f => `<div class="fig" data-fig="${f}"><span class="lbl">${f === 'v' ? 'vorne' : 'hinten'}</span>${figurSvg([], f)}<svg class="ghost" viewBox="0 0 120 ${FIG_H}"></svg><canvas></canvas></div>`).join('')}</div>
+    <div class="schmerz" id="schmerzBox"><b id="schmerzTitel">Schmerz</b><span class="stufen" role="group" aria-labelledby="schmerzTitel">${Array.from({ length: 11 }, (_, i) => `<button type="button" data-s="${i}" aria-label="Schmerz ${i} von 10">${i}</button>`).join('')}</span><span class="sample" id="schmerzWert"></span></div>
    </section>
   </div>
   <div class="save">${a ? '<button type="button" class="btn" data-aktion="stornieren">Stornieren</button>' : ''}<button type="button" class="btn" data-aktion="behandlungAbbrechen">Abbrechen</button><button type="submit" class="btn pri">Behandlung speichern</button></div>
