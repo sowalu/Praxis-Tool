@@ -9,6 +9,11 @@ import {
 } from './daten.js';
 import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern, entwuerfeLaden, entwurfSchreiben, entwurfLoeschen } from './speicher.js';
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
+import {
+  TYPEN, PRAXIS_ID, praxisSatz, praxisDaten, nummerTeile, naechsteNummer, doppelteNummern, ersetztDurch, rechnungenZu, belegNummer,
+  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, berichtigungEntwurf, papierHtml, zahlungKurz,
+  KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug,
+} from './rechnung.js';
 import { verbindungPruefen, buchungenAbholen, termintypenAbholen, abgleichen, heuteZeitraum, CalFehler } from './calcom.js';
 
 const $ = s => document.querySelector(s);
@@ -171,6 +176,7 @@ const vorschau = striche => `<div class="thumb">${figurSvg(striche, 'v')}${figur
 
 function dialog(html, beiAbsenden) {
   const d = $('#dlg');
+  d.className = '';
   d.innerHTML = `<form method="dialog" class="dl">${html}</form>`;
   const f = d.querySelector('form');
   f.onsubmit = async e => {
@@ -212,7 +218,13 @@ function fussZeigen() {
   const { text: t, offen } = sicherungsStand();
   $('#fuss').innerHTML = `<div>${t}</div>${offen ? '<div class="warn">Seither geändert</div>' : ''}<div class="sicher"><button type="button" data-aktion="sichern">Sicherung speichern</button><button type="button" data-aktion="laden">Sicherung laden</button></div>`;
   $('#sicherBadge').hidden = !sicherungNoetig();
+  const rOffen = rechnungenOffen();
+  $('#rechBadge').hidden = !rOffen;
+  $('#rechBadge').textContent = rOffen;
 }
+
+// Entwürfe und fällige Sammelrechnungen.
+const rechnungenOffen = () => gueltig(D, 'rechnung').filter(s => aktuell(s).status === 'entwurf').length + faelligeSammelrechnungen(D).length;
 
 // ---------- Seiten ----------
 
@@ -242,6 +254,8 @@ SEITEN.heute = () => {
     const vd = v && aktuell(v);
     if (vd && vd.kasse === 'SVS' && !vd.bewilligtAm) todo.push(`<div class="hint bad"><div><b>${esc(name(pd(t.personId)))}: SVS-Bewilligung fehlt</b><span>Ohne Bewilligung erstattet die SVS nichts.</span></div></div>`);
   }
+  const faellig = faelligeSammelrechnungen(D).length;
+  if (faellig) todo.push(`<div class="hint"><div><b>${faellig === 1 ? 'Eine Sammelrechnung ist fällig' : `${faellig} Sammelrechnungen sind fällig`}</b><span><a href="#rechnungen">Zu den Rechnungen</a></span></div></div>`);
   const d = new Date();
   return `<div class="spread"><div><h1>Heute</h1><p class="sub">${d.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div><span class="row"><button class="btn" type="button" data-aktion="termin">+ Termin</button><button class="btn" type="button" data-aktion="neuePerson">+ Neue Akte</button></span></div>
   <div class="grid2"><section><h2 style="margin-top:0">Termine</h2>${calZeile()}<div class="list">${liste || '<p class="leer">Heute sind keine Termine eingetragen.</p>'}</div></section>
@@ -312,7 +326,7 @@ function akteKopf(pid, mitForm) {
 }
 
 function akteTabs(pid) {
-  const tabs = [['verlauf', 'Verlauf'], ['verordnungen', 'Verordnungen'], ['anamnese', 'Erstanamnese'], ['stamm', 'Stammdaten']];
+  const tabs = [['verlauf', 'Verlauf'], ['verordnungen', 'Verordnungen'], ['rechnungen', 'Rechnungen'], ['anamnese', 'Erstanamnese'], ['stamm', 'Stammdaten']];
   return `<div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${aktTab === k}" class="${aktTab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div><div id="akteInhalt">${akteInhalt(pid)}</div>`;
 }
 
@@ -320,6 +334,7 @@ function akteInhalt(pid) {
   if (aktTab === 'verlauf') return verlaufHtml(pid);
   if (aktTab === 'verordnungen') return verordnungenHtml(pid);
   if (aktTab === 'anamnese') return anamneseHtml(pid);
+  if (aktTab === 'rechnungen') return rechnungsTabelle(gueltig(D, 'rechnung').filter(s => aktuell(s).personId === pid), 'Noch keine Rechnung.');
   return stammHtml(pid);
 }
 
@@ -328,10 +343,12 @@ function verlaufHtml(pid) {
   if (!bs.length) return '<p class="leer">Noch keine Behandlung dokumentiert.</p>';
   return `<div class="list">${bs.map((s, i) => {
     const b = aktuell(s);
-    const info = [b.leistungen.join(' + '), b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
+    const beleg = belegNummer(D, s);
+    const info = [b.leistungen.join(' + '), b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
     return `<details class="beh" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
     <div class="bbody"><div><div class="doc">${bereinigeDoku(b.doku) || '<span class="sample">Keine Doku.</span>'}</div>
-    <div class="row" style="margin-top:10px">${b.storniert ? '' : `<a class="btn sm" href="#behandlung/${pid}/${s.id}" style="text-decoration:none">Ergänzen oder ändern</a>`}${wurdeGeaendert(s) ? `<span class="sample">zuletzt geändert am ${zeitText(geaendertAm(s))}</span>` : ''}</div>
+    ${b.vermerk ? `<p class="sample">Vermerk für die Rechnung: ${esc(b.vermerk)}</p>` : ''}
+    <div class="row" style="margin-top:10px">${b.storniert ? '' : `<a class="btn sm" href="#behandlung/${pid}/${s.id}" style="text-decoration:none">Ergänzen oder ändern</a>${belegKnopf(s)}`}${wurdeGeaendert(s) ? `<span class="sample">zuletzt geändert am ${zeitText(geaendertAm(s))}</span>` : ''}</div>
     </div>${vorschau(b.striche || [])}</div></details>`;
   }).join('')}</div>`;
 }
@@ -343,10 +360,10 @@ function verordnungenHtml(pid) {
     const v = aktuell(s);
     const z = zaehler(D, s);
     return `<div class="vo"><div class="spread"><b>${esc(verordnungsText(v))}</b><span class="row">${zaehlerHtml(z)}<span class="pill ${z.fertig ? 'ok' : ''}">${z.fertig ? 'abgeschlossen' : `${z.gemacht} von ${z.gesamt}`}</span></span></div>
-    <div class="facts"><div>Kasse<b>${esc(v.kasse || '')}</b></div><div>Ausgestellt<b>${esc(datumText(v.datum))}</b></div><div>Ärztin<b>${esc(v.aerztin || '')}</b></div><div>Diagnose<b>${esc(v.diagnose || '')}</b></div>${v.kasse === 'SVS' ? `<div>Bewilligt am<b>${v.bewilligtAm ? esc(datumText(v.bewilligtAm)) : '<span class="fehler">fehlt</span>'}</b></div>` : ''}</div>
+    <div class="facts"><div>Kasse<b>${esc(v.kasse || '')}</b></div><div>Ausgestellt<b>${esc(datumText(v.datum))}</b></div><div>Ärztin<b>${esc(v.aerztin || '')}</b></div><div>Diagnose<b>${esc(v.diagnose || '')}</b></div>${v.kasse === 'SVS' ? `<div>Bewilligt am<b>${v.bewilligtAm ? esc(datumText(v.bewilligtAm)) : '<span class="fehler">fehlt</span>'}</b></div>` : ''}${v.hausbesuch ? '<div>Hausbesuch<b>verordnet</b></div>' : ''}</div>
     ${z.zuViele ? '<p class="fehler">Es sind mehr Behandlungen gebucht als verordnet.</p>' : ''}
     ${v.foto ? `<details><summary class="sample" style="cursor:pointer">Foto der Verordnung</summary><img class="foto" src="${v.foto}" alt="Foto der Verordnung"></details>` : ''}
-    <div class="row"><button class="btn sm" type="button" data-aktion="verordnung" data-p="${pid}" data-id="${s.id}">Ändern</button>${wurdeGeaendert(s) ? `<span class="sample">zuletzt geändert am ${zeitText(geaendertAm(s))}</span>` : ''}</div></div>`;
+    <div class="row"><button class="btn sm" type="button" data-aktion="verordnung" data-p="${pid}" data-id="${s.id}">Ändern</button>${sammelKnopf(s, z)}${wurdeGeaendert(s) ? `<span class="sample">zuletzt geändert am ${zeitText(geaendertAm(s))}</span>` : ''}</div></div>`;
   }).join('')}</div>`;
 }
 
@@ -443,7 +460,9 @@ SEITEN.behandlung = (pid, bid) => {
   const vSatz = a ? (a.verordnungId ? nachId.get(a.verordnungId) : null) : laufendeVerordnung(D, pid);
   const v = vSatz ? aktuell(vSatz) : null;
   const vorige = behandlungenVon(pid).filter(s => s.id !== bid);
-  const vorgabe = behandlungsVorgabe(D, pid, heuteISO());
+  const pr = praxisDaten(D);
+  const vorgabe = behandlungsVorgabe(D, pid, heuteISO(), pr.preise);
+  const hbMoeglich = !!(v && v.hausbesuch);
   // Reihenfolge der Felder wie in behandlungStand(), damit der Vergleich stimmt.
   const grund = {
     datum: a ? a.datum : heuteISO(),
@@ -451,6 +470,10 @@ SEITEN.behandlung = (pid, bid) => {
     aufVerordnung: a ? !!a.verordnungId : !!vSatz,
     leistungOhne: a && !a.verordnungId ? a.leistungen[0] : vorgabe.leistungOhne,
     zahlung: a ? a.zahlung : 'bankomat',
+    dauer: String(a ? a.dauer ?? pr.dauerMin : pr.dauerMin),
+    belegNr: a ? a.belegNr || '' : '',
+    hausbesuch: a ? (a.hausbesuchCent != null ? centZuEuro(a.hausbesuchCent).replace(' €', '') : '') : hbMoeglich ? centZuEuro(pr.hausbesuchCent).replace(' €', '') : '',
+    vermerk: a ? a.vermerk || '' : '',
     schmerz: a ? a.schmerz : null,
     doku: dokuNormal(a ? a.doku : ''),
     striche: a ? kopie(a.striche || []) : [],
@@ -482,6 +505,10 @@ SEITEN.behandlung = (pid, bid) => {
   <span id="leistungBox"></span>
   <label>Preis <input name="preis" inputmode="decimal" required value="${esc(w.preis)}" aria-label="Preis in Euro" style="width:100px;${feld}"> €</label>
   <span class="row" style="gap:8px">Zahlung <span class="seg" id="zahlung"><button type="button" data-z="bankomat">Bankomat</button><button type="button" data-z="bar">bar</button></span></span>
+  <label>Dauer <input name="dauer" type="number" min="1" max="600" required value="${esc(w.dauer)}" style="width:80px;${feld}"> Min.</label>
+  <label>Beleg-Nr. <input name="belegNr" value="${esc(w.belegNr)}" placeholder="vom Block" style="width:120px;${feld}"></label>
+  ${hbMoeglich ? `<label>Hausbesuch <input name="hausbesuch" inputmode="decimal" value="${esc(w.hausbesuch)}" aria-label="Hausbesuch in Euro" style="width:70px;${feld}"> €</label>` : ''}
+  <label class="vermerk">Vermerk für die Rechnung <input name="vermerk" value="${esc(w.vermerk)}" placeholder="z. B. unterbrochen wegen Krankheit" style="${feld}"></label>
   <span class="pain" id="schmerzBox">Schmerz <input type="range" min="0" max="10" id="schmerz" aria-label="Schmerz 0 bis 10"><b id="schmerzWert"></b><button type="button" class="btn sm" id="schmerzWeg">nicht erfassen</button></span></div>
   <p id="gleicherTag" class="fehler" hidden></p>
   <div class="work">
@@ -611,6 +638,10 @@ function behandlungStand() {
     aufVerordnung: form.aufVerordnung,
     leistungOhne: form.leistungOhne,
     zahlung: form.zahlung,
+    dauer: f.dauer.value.trim(),
+    belegNr: f.belegNr.value,
+    hausbesuch: f.hausbesuch ? f.hausbesuch.value.trim() : '',
+    vermerk: f.vermerk.value,
     schmerz: form.schmerz,
     doku: dokuNormal($('#ed').innerHTML),
     striche: form.striche,
@@ -629,6 +660,13 @@ function behandlungAusForm() {
   const datum = f.datum.value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Bitte ein Datum wählen.');
   const v = form.vId && form.aufVerordnung ? aktuell(nachId.get(form.vId)) : null;
+  const dauer = Number(f.dauer.value);
+  if (!Number.isInteger(dauer) || dauer < 1 || dauer > 600) throw new Error('Die Dauer muss eine ganze Zahl in Minuten sein (z. B. 50).');
+  let hausbesuchCent = null;
+  if (v && v.hausbesuch && f.hausbesuch && f.hausbesuch.value.trim()) {
+    hausbesuchCent = euroZuCent(f.hausbesuch.value);
+    if (hausbesuchCent == null) throw new Error('Der Betrag für den Hausbesuch ist keine gültige Zahl (z. B. 5).');
+  }
   return {
     personId: form.pid,
     verordnungId: v ? form.vId : null,
@@ -636,6 +674,10 @@ function behandlungAusForm() {
     leistungen: v ? leistungenLautVerordnung(v) : [form.leistungOhne],
     preisCent,
     zahlung: form.zahlung === 'bar' ? 'bar' : 'bankomat',
+    dauer,
+    belegNr: f.belegNr.value.trim(),
+    hausbesuchCent,
+    vermerk: f.vermerk.value.trim(),
     schmerz: form.schmerz,
     doku: bereinigeDoku($('#ed').innerHTML),
     striche: form.striche,
@@ -660,6 +702,328 @@ async function behandlungSpeichern() {
   behandlungFertig();
   aktTab = 'verlauf';
   location.hash = `#akte/${form.pid}`;
+}
+
+// ----- Rechnungen -----
+
+let rFilter = 'alle';
+const rSatz = id => { const s = nachId.get(id); return s && s.art === 'rechnung' ? s : null; };
+const rTitel = r => (r.berichtigt ? 'Berichtigte ' + (r.typ === 'sammel' ? 'Sammelrechnung' : TYPEN[r.typ]) : TYPEN[r.typ]);
+const rName = (r, inhalt) => (inhalt.person ? inhalt.person.name : r.personId && pd(r.personId) && r.typ !== 'klein' ? name(pd(r.personId)) : 'ohne Namen');
+
+function rStatus(s) {
+  const r = aktuell(s);
+  if (r.status === 'entwurf') return '<span class="pill warn">Entwurf</span>';
+  const neu = ersetztDurch(D, s.id);
+  return neu ? `<span class="pill">ausgestellt, berichtigt durch <a href="#rechnung/${neu.id}">${esc(aktuell(neu).nummer)}</a></span>` : '<span class="pill">ausgestellt</span>';
+}
+
+function rechnungsTabelle(saetze, leer) {
+  if (!saetze.length) return `<p class="leer">${leer}</p>`;
+  const h = heuteISO();
+  const sortiert = [...saetze].sort((a, b) => {
+    const x = aktuell(a), y = aktuell(b);
+    if ((x.status === 'entwurf') !== (y.status === 'entwurf')) return x.status === 'entwurf' ? -1 : 1;
+    return String(y.nummer || angelegtAm(b)).localeCompare(String(x.nummer || angelegtAm(a)));
+  });
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Nr.</th><th>Datum</th><th>Name</th><th>Art</th><th style="text-align:right">Betrag</th><th>Status</th></tr></thead><tbody>${sortiert.map(s => {
+    const r = aktuell(s);
+    const inh = rechnungsInhalt(D, r, h);
+    return `<tr><td><a href="#rechnung/${s.id}">${r.nummer ? esc(r.nummer) : 'Entwurf'}</a></td><td>${esc(datumText(inh.datum))}</td><td>${esc(rName(r, inh))}</td><td>${esc(rTitel(r))}</td><td style="text-align:right">${esc(centZuEuro(summeCent(inh)))}</td><td>${rStatus(s)}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+
+// Knopf bei einer Behandlung: vorhandenen Beleg öffnen oder einen Entwurf anlegen.
+function belegKnopf(s) {
+  const b = aktuell(s);
+  const typ = b.verordnungId ? 'zahlung' : 'klein';
+  const da = rechnungenZu(D, { typ, behandlungId: s.id })[0];
+  if (da) { const r = aktuell(da); return `<a class="btn sm" href="#rechnung/${da.id}" style="text-decoration:none">${TYPEN[typ]} ${r.nummer ? esc(r.nummer) : '(Entwurf)'}</a>`; }
+  return `<button class="btn sm" type="button" data-aktion="rechnungNeu" data-typ="${typ}" data-id="${s.id}">${TYPEN[typ]}</button>`;
+}
+
+function sammelKnopf(vSatz, z) {
+  const da = rechnungenZu(D, { typ: 'sammel', verordnungId: vSatz.id })[0];
+  if (da) { const r = aktuell(da); return `<a class="btn sm" href="#rechnung/${da.id}" style="text-decoration:none">Sammelrechnung ${r.nummer ? esc(r.nummer) : '(Entwurf)'}</a>`; }
+  if (!z.gemacht) return '';
+  return `<button class="btn sm ${z.fertig ? 'acc' : ''}" type="button" data-aktion="rechnungNeu" data-typ="sammel" data-id="${vSatz.id}">Sammelrechnung${z.fertig ? '' : ' (Serie läuft noch)'}</button>`;
+}
+
+SEITEN.rechnungen = () => {
+  const alle = gueltig(D, 'rechnung');
+  const pr = praxisDaten(D);
+  const jahr = Number(heuteISO().slice(0, 4));
+  const filter = [['alle', 'Alle'], ['entwurf', 'Entwürfe'], ['zahlung', 'Zahlungsbestätigungen'], ['sammel', 'Sammelrechnungen'], ['klein', 'Kleinbetragsrechnungen']];
+  const liste = alle.filter(s => { const r = aktuell(s); return rFilter === 'alle' || (rFilter === 'entwurf' ? r.status === 'entwurf' : r.typ === rFilter); });
+  const faellig = faelligeSammelrechnungen(D);
+  const doppelt = doppelteNummern(D);
+  return `<div class="spread"><div><h1>Rechnungen</h1><p class="sub">Eine Nummernreihe für alle Belege, jedes Jahr wieder ab 001. Nächste Nummer: <b>${esc(naechsteNummer(D, jahr, pr.nummerAb))}</b></p></div><button class="btn" type="button" data-aktion="kleinFrei">+ Kleinbetragsrechnung</button></div>
+  ${!pr.name || !pr.adresse ? '<div class="hint bad" style="margin-bottom:12px"><div><b>Praxis-Daten fehlen</b><span>Name und Adresse stehen auf jeder Rechnung. <a href="#praxis">Praxis-Daten eintragen</a></span></div></div>' : ''}
+  ${doppelt.length ? `<div class="hint bad" style="margin-bottom:12px"><div><b>Nummer doppelt vergeben: ${esc(doppelt.join(', '))}</b><span>Das passiert, wenn auf zwei Geräten gleichzeitig ausgestellt wird. Stell Rechnungen nur auf einem Gerät aus und korrigiere eine der beiden.</span></div></div>` : ''}
+  ${faellig.length ? `<h2 style="margin-top:0">Fällig</h2><div class="list" style="margin-bottom:20px">${faellig.map(v => { const x = aktuell(v); return `<div class="hint"><div><b>${esc(name(pd(x.personId) || {}))}: Sammelrechnung</b><span>Serie abgeschlossen, Verordnung vom ${esc(datumText(x.datum))}</span></div><button class="btn sm acc" type="button" data-aktion="rechnungNeu" data-typ="sammel" data-id="${v.id}">Erstellen</button></div>`; }).join('')}</div>` : ''}
+  <div class="chips" style="margin-bottom:14px">${filter.map(([k, l]) => `<button type="button" class="chip ${rFilter === k ? 'on' : ''}" data-rfilter="${k}">${l}</button>`).join('')}</div>
+  ${rechnungsTabelle(liste, alle.length ? 'Keine Rechnung in dieser Auswahl.' : 'Noch keine Rechnung. Belege entstehen in der Akte: bei einer Behandlung „Zahlungsbestätigung“ oder „Kleinbetragsrechnung“, bei einer Verordnung „Sammelrechnung“.')}`;
+};
+
+SEITEN.rechnung = id => {
+  const s = rSatz(id);
+  if (!s) return '<h1>Rechnung nicht gefunden</h1><p><a href="#rechnungen">Zu den Rechnungen</a></p>';
+  const r = aktuell(s);
+  const inh = rechnungsInhalt(D, r, heuteISO());
+  const entwurf = r.status === 'entwurf';
+  const quelle = r.typ === 'sammel' ? r.verordnungId && nachId.get(r.verordnungId) : (r.behandlungIds || []).some(x => nachId.get(x));
+  const knoepfe = entwurf
+    ? `<button class="btn" type="button" data-aktion="rechnungVerwerfen" data-id="${s.id}">Entwurf verwerfen</button>${r.inhalt && quelle && !r.berichtigt ? `<button class="btn" type="button" data-aktion="rechnungNeuBilden" data-id="${s.id}">Neu aus der Akte bilden</button>` : ''}${r.typ === 'klein' && !r.inhalt && r.personId ? `<button class="btn" type="button" data-aktion="rechnungName" data-id="${s.id}">${r.mitNamen ? 'Ohne Namen' : 'Mit Namen'}</button>` : ''}<button class="btn" type="button" data-aktion="rechnungBearbeiten" data-id="${s.id}">Bearbeiten</button><button class="btn pri" type="button" data-aktion="rechnungAusstellen" data-id="${s.id}">Ausstellen</button>`
+    : `${ersetztDurch(D, s.id) ? '' : `<button class="btn" type="button" data-aktion="rechnungKorrigieren" data-id="${s.id}">Korrigieren</button>`}<button class="btn pri" type="button" data-aktion="drucken">Drucken</button>`;
+  const hinweis = entwurf
+    ? `<p class="sample noprint">${r.inhalt ? 'Von Hand bearbeitet. Änderungen in der Akte kommen erst mit „Neu aus der Akte bilden“ herein.' : 'Wird bei jedem Öffnen aus der Akte gebildet. „Bearbeiten“ hält den Text fest.'} Die Nummer wird beim Ausstellen vergeben, danach lässt sich die Rechnung nur noch über „Korrigieren“ ändern.</p>`
+    : `<p class="sample noprint">Ausgestellt am ${esc(datumText(r.ausgestelltAm))}. Drucken: im Druckfenster A4 wählen, am PC geht dort auch „Als PDF speichern“.</p>`;
+  return `<p class="sample noprint" style="margin:0 0 8px"><a href="#rechnungen" style="color:inherit">Rechnungen</a>${r.personId && pd(r.personId) ? ` / <a href="#akte/${r.personId}/rechnungen" style="color:inherit">${esc(name(pd(r.personId)))}</a>` : ''}</p>
+  <div class="spread noprint" style="margin-bottom:16px"><div><h1>${esc(rTitel(r))}</h1><p class="sub" style="margin:0">${esc(rName(r, inh))} · ${rStatus(s)}</p></div><span class="row">${knoepfe}</span></div>
+  ${papierHtml(r, inh)}${hinweis}`;
+};
+
+async function rechnungAnlegen(daten) {
+  const s = neuerDatensatz('rechnung', { status: 'entwurf', nummer: null, ausgestelltAm: null, personId: null, verordnungId: null, behandlungIds: [], mitNamen: false, berichtigt: null, inhalt: null, ...daten });
+  await speichern([s]);
+  location.hash = `#rechnung/${s.id}`;
+  return s;
+}
+
+const RECHNUNG_AKTIONEN = {
+  async rechnungNeu(a) {
+    const { typ, id } = a.dataset;
+    const da = typ === 'sammel' ? rechnungenZu(D, { typ, verordnungId: id })[0] : rechnungenZu(D, { typ, behandlungId: id })[0];
+    if (da) { location.hash = `#rechnung/${da.id}`; return; }
+    if (typ === 'sammel') {
+      const v = aktuell(nachId.get(id));
+      await rechnungAnlegen({ typ, personId: v.personId, verordnungId: id });
+    } else {
+      const b = aktuell(nachId.get(id));
+      await rechnungAnlegen({ typ, personId: b.personId, verordnungId: b.verordnungId || null, behandlungIds: [id] });
+    }
+  },
+  kleinFrei: () => kleinFreiDialog(),
+  async rechnungName(a) {
+    const s = rSatz(a.dataset.id);
+    await speichern([neueFassung(s, { ...aktuell(s), mitNamen: !aktuell(s).mitNamen })]);
+    zeigen();
+  },
+  async rechnungVerwerfen(a) {
+    const s = rSatz(a.dataset.id);
+    if (!confirm('Diesen Entwurf verwerfen? Er verschwindet aus der Liste.')) return;
+    await speichern([neueFassung(s, { ...aktuell(s), storniert: true })]);
+    toast('Entwurf verworfen.');
+    location.hash = '#rechnungen';
+  },
+  async rechnungNeuBilden(a) {
+    const s = rSatz(a.dataset.id);
+    if (!confirm('Den Text neu aus der Akte bilden? Deine Änderungen an diesem Entwurf gehen verloren.')) return;
+    await speichern([neueFassung(s, { ...aktuell(s), inhalt: null })]);
+    zeigen();
+  },
+  rechnungBearbeiten: a => rechnungBearbeitenDialog(rSatz(a.dataset.id)),
+  async rechnungAusstellen(a) {
+    const s = rSatz(a.dataset.id);
+    const neu = ausstellen(D, aktuell(s), heuteISO());
+    if (!confirm(`Als Nummer ${neu.nummer} ausstellen? Danach lässt sich die Rechnung nur noch über „Korrigieren“ ändern.`)) return;
+    await speichern([neueFassung(s, neu)]);
+    toast(`Ausgestellt: ${neu.nummer}.`);
+    zeigen();
+  },
+  async rechnungKorrigieren(a) {
+    const s = rSatz(a.dataset.id);
+    const offen = gueltig(D, 'rechnung').find(x => aktuell(x).status === 'entwurf' && aktuell(x).berichtigt?.altId === s.id);
+    if (offen) { location.hash = `#rechnung/${offen.id}`; return; }
+    if (!confirm(`Rechnung ${aktuell(s).nummer} korrigieren? Es entsteht eine berichtigte Rechnung mit neuer Nummer und Verweis auf die alte. Die alte bleibt unverändert.`)) return;
+    const neu = await rechnungAnlegen(berichtigungEntwurf(s.id, aktuell(s)));
+    setTimeout(() => rechnungBearbeitenDialog(nachId.get(neu.id)), 0);
+  },
+  drucken: () => window.print(),
+  tarifeBearbeiten: () => tarifeDialog(),
+};
+
+const euroFeld = c => (c == null ? '' : centZuEuro(c).replace(' €', '').replace(/\./g, ''));
+
+function rechnungBearbeitenDialog(s) {
+  const r = aktuell(s);
+  const inh = JSON.parse(JSON.stringify(rechnungsInhalt(D, r, heuteISO())));
+  const sammel = r.typ === 'sammel';
+  const p = inh.person || { name: '', adresse: '', geburtsdatum: '', svnr: '', kasse: '' };
+  const v = inh.verordnung;
+  const zeile = (x = { datum: heuteISO(), text: '', dauer: '', zahlung: 'bankomat', beleg: '', betragCent: null, hausbesuchCent: null, vermerk: '' }) => `<div class="prow${sammel ? ' sammel' : ''}">
+    <label>Datum<input type="date" name="p_datum" value="${esc(x.datum)}" required></label>
+    ${sammel ? '' : `<label class="lang">Leistung<input name="p_text" value="${esc(x.text)}" required></label>`}
+    <label>Dauer (Min.)<input name="p_dauer" inputmode="numeric" value="${esc(x.dauer ?? '')}"></label>
+    <label>Zahlung<select name="p_zahlung"><option value="bankomat" ${x.zahlung !== 'bar' ? 'selected' : ''}>Bankomat</option><option value="bar" ${x.zahlung === 'bar' ? 'selected' : ''}>bar</option></select></label>
+    ${sammel ? `<label>Beleg-Nr.<input name="p_beleg" value="${esc(x.beleg)}"></label>` : ''}
+    <label>Betrag €<input name="p_betrag" inputmode="decimal" value="${esc(euroFeld(x.betragCent))}" required></label>
+    <label>Hausbesuch €<input name="p_hausbesuch" inputmode="decimal" value="${esc(euroFeld(x.hausbesuchCent))}"></label>
+    <label class="lang">Vermerk<input name="p_vermerk" value="${esc(x.vermerk)}"></label>
+    ${sammel ? '<button type="button" class="btn sm" data-weg aria-label="Zeile entfernen">×</button>' : ''}</div>`;
+  const f = dialog(`<h2 style="margin-top:0">${esc(rTitel(r))} bearbeiten</h2>
+  <div class="form">
+   ${r.berichtigt ? `<label class="w">Grund der Berichtigung<input name="grund" required value="${esc(r.berichtigt.grund)}" placeholder="z. B. Datum der 4. Behandlung richtiggestellt"></label>` : ''}
+   <label>Rechnungsdatum<input type="date" name="datum" required value="${esc(inh.datum)}"></label>
+   <label>${r.typ === 'klein' ? 'Name (leer: ohne Namen)' : 'Name'}<input name="name" value="${esc(p.name)}"></label>
+   ${sammel ? `<label>Geburtsdatum<input type="date" name="geburtsdatum" value="${esc(p.geburtsdatum)}"></label><label>SV-Nummer<input name="svnr" value="${esc(p.svnr)}"></label><label>Kasse<input name="kasse" value="${esc(p.kasse)}"></label><label class="w">Adresse<input name="adresse" value="${esc(p.adresse)}"></label>` : ''}
+   ${v && r.typ !== 'klein' ? `<label>Verordnung vom<input type="date" name="v_datum" value="${esc(v.datum)}"></label><label>Ärztin<input name="v_aerztin" value="${esc(v.aerztin)}"></label>${sammel ? `<label class="w">Diagnose<input name="v_diagnose" value="${esc(v.diagnose)}"></label><label class="w">Leistung je Termin<input name="v_leistung" value="${esc(v.leistung)}"></label>` : ''}` : ''}
+   <div class="w"><span class="sample">Positionen</span><div id="pzeilen" class="list" style="margin-top:4px">${inh.positionen.map(zeile).join('')}</div>${sammel ? '<button type="button" class="btn sm" id="pDazu" style="margin-top:6px">+ Termin</button>' : ''}</div>
+   <label class="w">Steuerhinweis<input name="steuer" value="${esc(inh.steuerhinweis)}"></label>
+  </div>${dialogKnoepfe('Übernehmen')}`, async f => {
+    const fd = new FormData(f);
+    const alle = k => fd.getAll(k).map(x => String(x).trim());
+    const datum = alle('p_datum'), text = alle('p_text'), dauer = alle('p_dauer'), zahlung = alle('p_zahlung'), beleg = alle('p_beleg'), betrag = alle('p_betrag'), hb = alle('p_hausbesuch'), vermerk = alle('p_vermerk');
+    const positionen = datum.map((d, i) => {
+      const betragCent = euroZuCent(betrag[i]);
+      if (betragCent == null) throw new Error(`Position ${i + 1}: Der Betrag ist keine gültige Zahl.`);
+      const hausbesuchCent = hb[i] ? euroZuCent(hb[i]) : null;
+      if (hb[i] && hausbesuchCent == null) throw new Error(`Position ${i + 1}: Der Hausbesuch ist keine gültige Zahl.`);
+      const dz = dauer[i] ? Number(dauer[i]) : null;
+      if (dauer[i] && !(Number.isInteger(dz) && dz > 0)) throw new Error(`Position ${i + 1}: Die Dauer muss eine ganze Zahl sein.`);
+      return { datum: d, text: sammel ? (v ? String(fd.get('v_leistung') || '') : '') : text[i], dauer: dz, zahlung: zahlung[i] === 'bar' ? 'bar' : 'bankomat', beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, vermerk: vermerk[i] };
+    });
+    if (!positionen.length) throw new Error('Mindestens eine Position.');
+    const nm = String(fd.get('name') || '').trim();
+    const person = r.typ === 'klein' && !nm ? null : { name: nm, adresse: sammel ? String(fd.get('adresse') || '').trim() : '', geburtsdatum: sammel ? String(fd.get('geburtsdatum') || '') : '', svnr: sammel ? String(fd.get('svnr') || '').trim() : '', kasse: sammel ? String(fd.get('kasse') || '').trim() : '' };
+    const verordnung = v && r.typ !== 'klein' ? { ...v, datum: String(fd.get('v_datum') || ''), aerztin: String(fd.get('v_aerztin') || '').trim(), ...(sammel ? { diagnose: String(fd.get('v_diagnose') || '').trim(), leistung: String(fd.get('v_leistung') || '').trim() } : {}) } : v;
+    const inhalt = { ...inh, datum: String(fd.get('datum')), person, verordnung, positionen, steuerhinweis: String(fd.get('steuer') || '').trim() };
+    const neu = { ...aktuell(s), inhalt, mitNamen: r.typ === 'klein' ? !!person : r.mitNamen };
+    if (r.berichtigt) neu.berichtigt = { ...r.berichtigt, grund: String(fd.get('grund') || '').trim() };
+    await speichern([neueFassung(s, neu)]);
+    toast('Übernommen.');
+    zeigen();
+  });
+  $('#dlg').className = 'breit';
+  const dazu = f.querySelector('#pDazu');
+  if (dazu) dazu.onclick = () => f.querySelector('#pzeilen').insertAdjacentHTML('beforeend', zeile());
+  f.querySelector('#pzeilen').onclick = e => { if (e.target.closest('[data-weg]') && f.querySelectorAll('#pzeilen .prow').length > 1) e.target.closest('.prow').remove(); };
+}
+
+function kleinFreiDialog() {
+  const pr = praxisDaten(D);
+  dialog(`<h2 style="margin-top:0">Neue Kleinbetragsrechnung</h2><p class="sample">Ohne Akte, z. B. für eine Einzelmassage. Mit Akte geht es schneller über die Behandlung im Verlauf.</p>
+  <div class="form"><label>Datum<input type="date" name="datum" required value="${heuteISO()}"></label>
+  <label>Leistung<input name="text" required list="leistungenOhne" value="${esc(LEISTUNGEN_OHNE_VERORDNUNG[0])}"></label>
+  <label>Dauer (Min.)<input name="dauer" type="number" min="1" max="600" value="${esc(pr.dauerMin)}"></label>
+  <label>Betrag €<input name="betrag" inputmode="decimal" required value="${esc(euroFeld(pr.preise.entspannung))}"></label>
+  <label>Zahlung<select name="zahlung"><option value="bankomat">Bankomat</option><option value="bar">bar</option></select></label>
+  <label>Name (leer: ohne Namen)<input name="name"></label></div>
+  <datalist id="leistungenOhne">${LEISTUNGEN_OHNE_VERORDNUNG.map(x => `<option value="${esc(x)}">`).join('')}</datalist>${dialogKnoepfe('Entwurf anlegen')}`, async f => {
+    const fd = new FormData(f);
+    const betragCent = euroZuCent(fd.get('betrag'));
+    if (betragCent == null) { toast('Der Betrag ist keine gültige Zahl.', true); return false; }
+    const nm = String(fd.get('name') || '').trim();
+    const dauer = Number(fd.get('dauer')) || null;
+    const datum = String(fd.get('datum'));
+    await rechnungAnlegen({
+      typ: 'klein', mitNamen: !!nm,
+      inhalt: { datum, praxis: praxisAuszug(pr), person: nm ? { name: nm, adresse: '', geburtsdatum: '', svnr: '', kasse: '' } : null, verordnung: null, behandlungNr: null, positionen: [{ datum, text: String(fd.get('text')).trim(), dauer, zahlung: fd.get('zahlung') === 'bar' ? 'bar' : 'bankomat', beleg: '', betragCent, hausbesuchCent: null, vermerk: '' }], steuerhinweis: steuerhinweis(pr, false) },
+    });
+  });
+}
+
+// ----- Praxis-Daten -----
+
+const PRAXIS_FELDER = [
+  ['Praxis', [['name', 'Name'], ['beruf', 'Berufsbezeichnung'], ['adresse', 'Adresse', 'w'], ['ort', 'Ort für das Rechnungsdatum'], ['telefon', 'Telefon'], ['email', 'E-Mail', 'w']]],
+  ['Bankverbindung', [['iban', 'IBAN', 'w'], ['bic', 'BIC'], ['bank', 'Bank']]],
+  ['Steuerhinweise', [['steuerMitVerordnung', 'Mit Verordnung', 'w'], ['steuerOhneVerordnung', 'Ohne Verordnung', 'w']]],
+];
+const PREIS_FELDER = [['heilmassage', 'Heilmassage, Vorgabe mit Verordnung'], ['lymphdrainage', 'Lymphdrainage (Termintyp)'], ['entspannung', 'Entspannungsmassage'], ['team', 'Massage fürs Team']];
+
+SEITEN.praxis = () => {
+  const pr = praxisDaten(D);
+  const s = praxisSatz(D);
+  const jahr = Number(heuteISO().slice(0, 4));
+  return `<form id="praxisForm"><div class="spread"><div><h1>Praxis-Daten</h1><p class="sub">Alles, was auf jeder Rechnung gleich ist, an einer Stelle. Gilt für Entwürfe und künftige Rechnungen. Ausgestellte behalten ihre Angaben.${s ? ` Zuletzt geändert am ${esc(zeitText(geaendertAm(s)))}.` : ''}</p></div><button class="btn pri" type="submit">Speichern</button></div>
+  <div class="form schmal">
+  ${PRAXIS_FELDER.map(([titel, felder]) => `<h3>${titel}</h3>${felder.map(([k, l, w]) => `<label class="${w || ''}">${l}<input name="${k}" value="${esc(pr[k])}"></label>`).join('')}`).join('')}
+  <h3>Rechnungsnummern</h3>
+  <label>Nächste Nummer ab<input name="nummerAb" value="${esc(pr.nummerAb)}" placeholder="${esc(naechsteNummer(D, jahr))}"></label>
+  <p class="sample" style="align-self:end">Leer lassen, dann zählt das Tool einfach weiter. Mit z. B. ${jahr}-050 schließt du an bisherige Nummern an.</p>
+  <h3>Vorgaben für neue Behandlungen</h3>
+  ${PREIS_FELDER.map(([k, l]) => `<label>${l} (€)<input name="preis_${k}" inputmode="decimal" value="${esc(euroFeld(pr.preise[k]))}"></label>`).join('')}
+  <label>Dauer (Min.)<input name="dauerMin" type="number" min="1" max="600" value="${esc(pr.dauerMin)}"></label>
+  <label>Hausbesuch-Zuschlag (€)<input name="hausbesuch" inputmode="decimal" value="${esc(euroFeld(pr.hausbesuchCent))}"></label>
+  </div>
+  <p class="sample">Die Kassen-Tarife änderst du im Reiter <a href="#kassen">Kassen-Info</a>.</p>
+  <div class="save"><button class="btn pri" type="submit">Speichern</button></div></form>`;
+};
+
+async function praxisSpeichern(f) {
+  const fd = new FormData(f);
+  const alt = praxisSatz(D);
+  const daten = { ...(alt ? aktuell(alt) : {}) };
+  for (const [, felder] of PRAXIS_FELDER) for (const [k] of felder) daten[k] = String(fd.get(k) || '').trim();
+  const nummerAb = String(fd.get('nummerAb') || '').trim();
+  if (nummerAb && !nummerTeile(nummerAb)) throw new Error('Die Nummer bitte im Format 2026-050 eintragen.');
+  daten.nummerAb = nummerAb;
+  daten.preise = {};
+  for (const [k, l] of PREIS_FELDER) {
+    const c = euroZuCent(fd.get('preis_' + k));
+    if (c == null) throw new Error(`${l}: Der Preis ist keine gültige Zahl.`);
+    daten.preise[k] = c;
+  }
+  const dauer = Number(fd.get('dauerMin'));
+  if (!Number.isInteger(dauer) || dauer < 1) throw new Error('Die Dauer muss eine ganze Zahl in Minuten sein.');
+  daten.dauerMin = dauer;
+  const hb = euroZuCent(fd.get('hausbesuch'));
+  if (hb == null) throw new Error('Der Hausbesuch-Zuschlag ist keine gültige Zahl.');
+  daten.hausbesuchCent = hb;
+  if (alt && JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { toast('Nichts geändert.'); return; }
+  await speichern([alt ? neueFassung(alt, daten) : { ...neuerDatensatz('praxis', daten), id: PRAXIS_ID }]);
+  toast('Praxis-Daten gespeichert.');
+  zeigen();
+}
+
+// ----- Kassen-Info -----
+
+SEITEN.kassen = () => {
+  const pr = praxisDaten(D);
+  const t = tarife(pr);
+  return `<h1>Kassen-Info</h1><p class="sub">Zum Nachschauen: was auf die Verordnung gehört und was die Kassen zurückzahlen</p>
+  <div class="grid2"><section class="card"><h2 style="margin-top:0">Verordnung mit dem höchsten ÖGK-Zuschuss</h2>
+  <p style="font-size:20px;margin:0 0 8px"><b>10× Heilmassage 20 Min + 10× Bindegewebsmassage 20 Min</b></p>
+  <p>ergibt <b>15,40 €</b> pro Termin. Bei Lymphödem: <b>Manuelle Lymphdrainage 45 Min</b> = 16,90 €.</p>
+  <p class="sample">Auf der Verordnung müssen stehen: Anzahl, Bezeichnung, Dauer, Diagnose. Pro Verordnung höchstens zwei verschiedene Maßnahmen. Verschiedene Leistungen dürfen am selben Termin kombiniert werden, dieselbe zweimal nicht. Hausbesuch nur, wenn er verordnet ist, dann als Zuschlag pro Termin.</p></section>
+  <section class="card"><h2 style="margin-top:0">Bewilligung und Fristen</h2><div class="scroll"><table class="stack"><thead><tr><th>Kasse</th><th>Bewilligung</th><th>Beginn</th></tr></thead><tbody>
+  <tr><td data-l="Kasse">ÖGK</td><td data-l="Bewilligung">nein (bis mind. 30.6.2027)</td><td data-l="Beginn">Empfehlung binnen 30 Tagen</td></tr>
+  <tr><td data-l="Kasse">BVAEB</td><td data-l="Bewilligung">nein</td><td data-l="Beginn">binnen 1 Monat; Unterschrift der Patientin</td></tr>
+  <tr><td data-l="Kasse">SVS</td><td data-l="Bewilligung"><b>ja, vorher</b></td><td data-l="Beginn">binnen 3 Monaten ab Bewilligung</td></tr></tbody></table></div></section></div>
+  <h2>Zuschüsse pro Sitzung</h2><div class="scroll"><table class="stack"><thead><tr><th>Leistung</th>${KASSEN_SPALTEN.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>
+  ${t.map(z => `<tr><td data-l="Leistung"><b>${esc(z[0])}</b></td>${KASSEN_SPALTEN.map((k, i) => `<td data-l="${k}">${esc(z[i + 1])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  <p class="sample">${pr.tarife ? 'Von dir geändert.' : 'Stand: ÖGK ab 1.1.2025 (2026 unverändert), BVAEB 2026, SVS ab 1.1.2026. Quelle: WKO „Heilmasseurzuschüsse nach Kassen 2026“. Die SVS-Lymphdrainage 50 Min gibt es nicht mehr.'}</p>
+  <h2>Rechnungen übergeben</h2><div class="card"><p style="margin:0">Ausdrucken und übergeben. Die Patientin kann das Papier abfotografieren und in der Kassen-App hochladen. Nie unverschlüsselt per E-Mail, auch nicht mit Einverständnis.</p></div>
+  <div class="row" style="margin-top:16px"><button class="btn" type="button" data-aktion="tarifeBearbeiten">Tarife bearbeiten</button></div>`;
+};
+
+function tarifeDialog() {
+  const pr = praxisDaten(D);
+  const t = tarife(pr);
+  const f = dialog(`<h2 style="margin-top:0">Tarife bearbeiten</h2><p class="sample">Wenn die Kassen neue Tarife veröffentlichen. Text frei, z. B. „10,60 €“.</p>
+  <div class="scroll"><table class="tarifedit"><thead><tr><th>Leistung</th>${KASSEN_SPALTEN.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>${t.map(z => `<tr>${z.map(c => `<td><input name="t" value="${esc(c)}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  <div class="save"><button class="btn" type="button" id="tarifVorgabe">Auf WKO-Stand 2026 zurücksetzen</button><button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn pri" value="ok">Speichern</button></div>`, async f => {
+    const werte = new FormData(f).getAll('t').map(x => String(x).trim());
+    const n = KASSEN_SPALTEN.length + 1;
+    const neu = [];
+    for (let i = 0; i < werte.length; i += n) neu.push(werte.slice(i, i + n));
+    await tarifeSpeichern(JSON.stringify(neu) === JSON.stringify(KASSEN_TARIFE) ? null : neu);
+  });
+  $('#dlg').className = 'breit';
+  f.querySelector('#tarifVorgabe').onclick = async () => {
+    if (!confirm('Alle Tarife auf den WKO-Stand 2026 zurücksetzen?')) return;
+    $('#dlg').close();
+    try { await tarifeSpeichern(null); } catch (err) { zeigeFehler(err); }
+  };
+}
+
+async function tarifeSpeichern(neu) {
+  const alt = praxisSatz(D);
+  const daten = { ...(alt ? aktuell(alt) : {}), tarife: neu };
+  await speichern([alt ? neueFassung(alt, daten) : { ...neuerDatensatz('praxis', daten), id: PRAXIS_ID }]);
+  toast('Tarife gespeichert.');
+  zeigen();
 }
 
 // ----- Sicherung -----
@@ -915,12 +1279,13 @@ function verordnungDialog(pid, vid) {
   const v = alt ? aktuell(alt) : { kasse: pd(pid).kasse || 'ÖGK', datum: heuteISO(), leistungen: [{ wortlaut: '', anzahl: 10 }] };
   const vs = vorschlaege(D);
   const zeile = (l = { wortlaut: '', anzahl: 10 }) => `<div class="lrow"><input name="wortlaut" list="wortlaute" value="${esc(l.wortlaut)}" placeholder="z. B. Heilmassage 20 Minuten" aria-label="Leistung, Wortlaut wie auf der Verordnung"><input name="anzahl" type="number" min="1" max="50" value="${esc(l.anzahl)}" aria-label="Anzahl"><button type="button" class="btn sm" data-weg aria-label="Zeile entfernen">×</button></div>`;
-  const f = dialog(`<h2 style="margin-top:0">${alt ? 'Verordnung ändern' : 'Neue Verordnung'}</h2><p class="sample">für ${esc(name(pd(pid)))}</p>
+  const f = dialog(`<div class="spread"><h2 style="margin:0">${alt ? 'Verordnung ändern' : 'Neue Verordnung'}</h2><a class="btn sm" href="#kassen" target="_blank" rel="noopener" style="text-decoration:none">Kassen-Info</a></div><p class="sample">für ${esc(name(pd(pid)))}</p>
   <div class="form"><label>Kasse<select name="kasse">${KASSEN.map(k => `<option ${v.kasse === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
   <label>Ausgestellt am<input name="datum" type="date" required value="${esc(v.datum || '')}"></label>
   <label>Ärztin<input name="aerztin" list="aerztinnen" value="${esc(v.aerztin || '')}"></label>
   <label>Diagnose<input name="diagnose" value="${esc(v.diagnose || '')}"></label>
   <label id="bewBox">SVS bewilligt am<input name="bewilligtAm" type="date" value="${esc(v.bewilligtAm || '')}"></label>
+  <label class="check w"><input type="checkbox" name="hausbesuch" ${v.hausbesuch ? 'checked' : ''}> Hausbesuch verordnet</label>
   <div class="w"><span class="sample">Leistungen genau wie auf der Verordnung, mit Anzahl</span><div id="zeilen" class="list" style="margin-top:4px">${(v.leistungen.length ? v.leistungen : [{ wortlaut: '', anzahl: 10 }]).map(zeile).join('')}</div><button type="button" class="btn sm" id="zeileDazu" style="margin-top:6px">+ Leistung</button></div>
   <label class="w">Foto oder Scan<input name="foto" type="file" accept="image/*"></label>${v.foto ? '<p class="sample w">Ein Foto ist gespeichert. Ein neues ersetzt es.</p>' : ''}</div>
   <datalist id="aerztinnen">${vs.aerztinnen.map(x => `<option value="${esc(x)}">`).join('')}</datalist><datalist id="wortlaute">${vs.wortlaute.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
@@ -940,6 +1305,7 @@ function verordnungDialog(pid, vid) {
       diagnose: String(fd.get('diagnose') || '').trim(),
       bewilligtAm: fd.get('kasse') === 'SVS' ? String(fd.get('bewilligtAm') || '') : '',
       leistungen,
+      hausbesuch: fd.get('hausbesuch') === 'on',
       foto: foto || v.foto || null,
     };
     await speichern([alt ? neueFassung(alt, daten) : neuerDatensatz('verordnung', daten)]);
@@ -1028,7 +1394,7 @@ function route() {
 
 let letzteSeite = '';
 let letzterHash = null;
-const AKTE_TABS = ['verlauf', 'verordnungen', 'anamnese', 'stamm'];
+const AKTE_TABS = ['verlauf', 'verordnungen', 'rechnungen', 'anamnese', 'stamm'];
 function zeigen(ausser = null) {
   entwuerfeFesthalten(ausser);
   const r = route();
@@ -1038,11 +1404,13 @@ function zeigen(ausser = null) {
   letzteSeite = schluessel;
   letzterHash = location.hash;
   offenZeigen();
-  $$('nav a[data-nav]').forEach(x => x.classList.toggle('on', x.dataset.nav === (r.seite === 'akte' || r.seite === 'behandlung' ? 'personen' : r.seite)));
+  const navSeite = r.seite === 'akte' || r.seite === 'behandlung' ? 'personen' : r.seite === 'rechnung' ? 'rechnungen' : r.seite;
+  $$('nav a[data-nav]').forEach(x => x.classList.toggle('on', x.dataset.nav === navSeite));
   const el = $('#inhalt');
   try {
     if (r.seite === 'akte') el.innerHTML = SEITEN.akte(r.a);
     else if (r.seite === 'behandlung') { el.innerHTML = SEITEN.behandlung(r.a, r.b); if ($('#behForm')) behandlungEinrichten(); }
+    else if (r.seite === 'rechnung') el.innerHTML = SEITEN.rechnung(r.a);
     else el.innerHTML = (SEITEN[r.seite] || SEITEN.heute)();
     if (r.seite === 'personen') filterAnwenden();
   } catch (err) {
@@ -1074,6 +1442,8 @@ document.addEventListener('click', async e => {
   }
   const tab = e.target.closest('[data-tab]');
   if (tab) { aktTab = tab.dataset.tab; stammEdit = false; akteInhaltNeu(); return; }
+  const rf = e.target.closest('[data-rfilter]');
+  if (rf) { rFilter = rf.dataset.rfilter; zeigen(); return; }
   const fi = e.target.closest('[data-filter]');
   if (fi) { filter = fi.dataset.filter; $$('[data-filter]').forEach(b => b.classList.toggle('on', b === fi)); filterAnwenden(); return; }
   const a = e.target.closest('[data-aktion]');
@@ -1097,6 +1467,7 @@ document.addEventListener('click', async e => {
       toast('Schlüssel entfernt.'); zeigen();
     }
     else if (k === 'stammAendern') { stammEdit = true; akteInhaltNeu(); }
+    else if (RECHNUNG_AKTIONEN[k]) await RECHNUNG_AKTIONEN[k](a);
     else if (k === 'stammAbbrechen') {
       const sf = $('#stammForm');
       const sk = entwurfSchluessel('stamm', sf.dataset.pid);
@@ -1153,6 +1524,9 @@ document.addEventListener('submit', async e => {
       entwurfAblegen(sk, null);
       stammEdit = false; zeigen(sk);
     } catch (err) { zeigeFehler(err); }
+  } else if (f.id === 'praxisForm') {
+    e.preventDefault();
+    try { await praxisSpeichern(f); } catch (err) { zeigeFehler(err); }
   } else if (f.id === 'anamneseForm') {
     e.preventDefault();
     try {

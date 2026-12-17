@@ -7,7 +7,7 @@
 export const FORMAT_DATEN = 'praxis-tool-daten';
 export const VERSION_DATEN = 1;
 
-export const ARTEN = ['person', 'verordnung', 'behandlung', 'anamnese', 'termin'];
+export const ARTEN = ['person', 'verordnung', 'behandlung', 'anamnese', 'termin', 'rechnung', 'praxis'];
 
 export const neueId = () =>
   (globalThis.crypto?.randomUUID?.() ??
@@ -148,16 +148,17 @@ export const leistungenLautVerordnung = v => (v.leistungen || []).map(l => Strin
 
 export const LEISTUNGEN_OHNE_VERORDNUNG = ['Massage, 50 Min.', 'Lymphdrainage, 50 Min.'];
 
-// Vorgabe für den Preis einer Behandlung, pro Behandlung änderbar.
-export const STANDARDPREIS_CENT = 7000;
+// Vorgabepreise je Art der Behandlung, in den Praxis-Daten änderbar und pro Behandlung änderbar.
+export const STANDARDPREISE = { heilmassage: 7000, lymphdrainage: 7000, entspannung: 7000, team: 6000 };
+export const STANDARDPREIS_CENT = STANDARDPREISE.heilmassage;
 
 // Termintypen, wie sie in Cal.com heißen. Sie geben Vorgaben für neue Akten und Behandlungen:
 // Art der Akte, Leistung ohne Verordnung und Preis. Eine offene Verordnung geht immer vor.
 export const TERMINTYPEN = [
-  { name: 'Heilmassage, 50 Min.', typ: 'patientin', leistungOhne: 'Massage, 50 Min.', preisCent: 7000 },
-  { name: 'Lymphdrainage, 50 Min.', typ: 'patientin', leistungOhne: 'Lymphdrainage, 50 Min.', preisCent: 7000 },
-  { name: 'Entspannungsmassage, 50 Min.', typ: 'kundin', leistungOhne: 'Massage, 50 Min.', preisCent: 7000 },
-  { name: "Massage für's Team, 50 Min.", typ: 'kundin', leistungOhne: 'Massage, 50 Min.', preisCent: 6000 },
+  { name: 'Heilmassage, 50 Min.', typ: 'patientin', leistungOhne: 'Massage, 50 Min.', preis: 'heilmassage', preisCent: STANDARDPREISE.heilmassage },
+  { name: 'Lymphdrainage, 50 Min.', typ: 'patientin', leistungOhne: 'Lymphdrainage, 50 Min.', preis: 'lymphdrainage', preisCent: STANDARDPREISE.lymphdrainage },
+  { name: 'Entspannungsmassage, 50 Min.', typ: 'kundin', leistungOhne: 'Massage, 50 Min.', preis: 'entspannung', preisCent: STANDARDPREISE.entspannung },
+  { name: "Massage für's Team, 50 Min.", typ: 'kundin', leistungOhne: 'Massage, 50 Min.', preis: 'team', preisCent: STANDARDPREISE.team },
 ];
 
 const typSchluessel = t => String(t ?? '').toLowerCase().replace(/[^a-zäöüß]/g, '').replace(/min$/, '');
@@ -170,11 +171,12 @@ export function terminTyp(text) {
 }
 
 // Vorgaben für eine neue Behandlung aus dem Termin der Person an diesem Tag.
-export function behandlungsVorgabe(datensaetze, personId, datum) {
+// preise: Vorgabepreise aus den Praxis-Daten.
+export function behandlungsVorgabe(datensaetze, personId, datum, preise = STANDARDPREISE) {
   const t = gueltig(datensaetze, 'termin').map(aktuell).find(x => x.personId === personId && x.datum === datum);
   const typ = t ? terminTyp(t.leistung) : null;
   return {
-    preisCent: typ ? typ.preisCent : STANDARDPREIS_CENT,
+    preisCent: typ ? preise[typ.preis] ?? typ.preisCent : preise.heilmassage ?? STANDARDPREIS_CENT,
     leistungOhne: typ ? typ.leistungOhne : LEISTUNGEN_OHNE_VERORDNUNG[0],
   };
 }
