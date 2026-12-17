@@ -124,7 +124,26 @@ export function faelligeSammelrechnungen(datensaetze) {
 
 // ---------- Inhalt ----------
 
-export const zahlungKurz = z => (z === 'bar' ? 'bar' : 'Bankomat');
+// Zahlungsarten: Wert, Text auf dem Papier, kurzer Text auf Knöpfen.
+export const ZAHLUNGSARTEN = [['bankomat', 'Bankomat', 'Bankomat'], ['bar', 'bar', 'bar'], ['ueberweisung', 'Überweisung', 'ÜW']];
+export const zahlungArt = z => (ZAHLUNGSARTEN.some(a => a[0] === z) ? z : 'bankomat');
+export const zahlungKurz = z => ZAHLUNGSARTEN.find(a => a[0] === zahlungArt(z))[1];
+// Ist das Geld da? Bar und Bankomat beim Termin, Überweisung erst mit dem Häkchen.
+export const bezahlt = x => zahlungArt(x.zahlung) !== 'ueberweisung' || !!x.eingegangen;
+
+// Behandlungen mit Überweisung, die noch nicht eingegangen ist. Älteste zuerst.
+export function offeneUeberweisungen(datensaetze) {
+  return gueltig(datensaetze, 'behandlung')
+    .filter(s => { const b = aktuell(s); return zahlungArt(b.zahlung) === 'ueberweisung' && !b.uewEingegangen; })
+    .sort((a, b) => aktuell(a).datum.localeCompare(aktuell(b).datum))
+    .map(s => { const b = aktuell(s); return { satz: s, personId: b.personId, datum: b.datum, betragCent: (b.preisCent || 0) + (b.hausbesuchCent || 0) }; });
+}
+
+// Titel eines Belegs: ein Beleg zum Termin, dessen Geld noch nicht da ist, ist keine Zahlungsbestätigung.
+export function belegTitel(r, inhalt) {
+  if (r.typ === 'zahlung' && inhalt && inhalt.positionen.some(x => !bezahlt(x))) return 'Rechnung';
+  return TYPEN[r.typ];
+}
 
 const personName = p => [p.vorname, p.nachname].filter(Boolean).join(' ');
 const datumSortiert = (a, b) => (aktuell(a).datum + a.angelegt).localeCompare(aktuell(b).datum + b.angelegt);
@@ -149,7 +168,8 @@ function position(datensaetze, s) {
     datum: b.datum,
     text: (b.leistungen || []).join(' + '),
     dauer: b.dauer ?? null,
-    zahlung: b.zahlung,
+    zahlung: zahlungArt(b.zahlung),
+    eingegangen: zahlungArt(b.zahlung) === 'ueberweisung' ? !!b.uewEingegangen : true,
     beleg: belegNummer(datensaetze, s),
     betragCent: b.preisCent ?? 0,
     hausbesuchCent: b.hausbesuchCent ?? null,
@@ -263,6 +283,7 @@ export function pruefpunkte(r, inhalt) {
     if (!x.zahlung) punkte.push(`${wer} keine Zahlungsart.`);
     if (!positionSumme(x)) punkte.push(`${wer} keinen Betrag.`);
     if (r.typ === 'sammel' && !String(x.beleg || '').trim()) punkte.push(`${wer} keine Beleg-Nr.`);
+    if (r.typ === 'sammel' && !bezahlt(x)) punkte.push(`Überweisung für Behandlung ${i + 1} noch nicht eingegangen.`);
   });
   return punkte;
 }
@@ -295,6 +316,20 @@ function fusszeile(pr) {
 
 const euro = c => esc(centZuEuro(c));
 
+// Satz unter der Tabelle der Sammelrechnung: nichts offen, oder was noch offen ist.
+function sammelZahlungssatz(inhalt) {
+  const ps = inhalt.positionen;
+  const offen = ps.map((x, i) => ({ x, nr: i + 1 })).filter(o => !bezahlt(o.x));
+  if (!offen.length) {
+    return ps.some(x => zahlungArt(x.zahlung) === 'ueberweisung')
+      ? 'Alle Beträge sind bezahlt (siehe Beleg-Nr.), es ist nichts offen.'
+      : 'Alle Beträge wurden bei den Terminen bezahlt (siehe Beleg-Nr.), es ist nichts offen.';
+  }
+  const betrag = offen.reduce((a, o) => a + positionSumme(o.x), 0);
+  const termine = offen.map(o => o.nr).join(', ');
+  return `Offen: ${euro(betrag)} (${offen.length === 1 ? 'Termin' : 'Termine'} ${termine}). Bitte auf das unten angegebene Konto überweisen.${offen.length < ps.length ? ' Die übrigen Beträge sind bezahlt (siehe Beleg-Nr.).' : ''}`;
+}
+
 // Das Papier einer Rechnung als HTML. r: Rechnungsdaten, inhalt: Inhalt, sonst wie angezeigt.
 export function papierHtml(r, inhalt) {
   const pr = inhalt.praxis;
@@ -316,20 +351,21 @@ export function papierHtml(r, inhalt) {
   ${v ? `<p class="leist"><b>Leistung je Termin:</b> ${esc(v.leistung)}${hb ? ', dazu Hausbesuch (verordnet)' : ''}</p>` : ''}
   <div class="scroll"><table class="kompakt"><thead><tr><th>Nr.</th><th>Datum</th><th>Dauer</th><th>Zahlung</th><th>Beleg-Nr.</th>${hb ? '<th class="r">Hausbesuch</th>' : ''}<th class="r">Betrag</th></tr></thead><tbody>${reihen}
   <tr class="tot"><td colspan="${sp - 1}">Summe, ${inhalt.positionen.length} ${inhalt.positionen.length === 1 ? 'Behandlung' : 'Behandlungen'}</td><td class="r">${euro(summe)}</td></tr></tbody></table></div>
-  <p class="note">Alle Beträge wurden bei den Terminen bezahlt (siehe Beleg-Nr.), es ist nichts offen.<br>${esc(inhalt.steuerhinweis)}</p>
+  <p class="note">${sammelZahlungssatz(inhalt)}<br>${esc(inhalt.steuerhinweis)}</p>
   <div class="sig2"><div><div class="l">Unterschrift</div></div><div>${p && p.kasse === 'BVAEB' ? '<div class="l">Bestätigung Patientin</div>' : ''}</div></div>
   ${fusszeile(pr)}</article>`;
   }
 
-  const titel = r.typ === 'zahlung' ? 'Zahlungsbestätigung' : 'Rechnung';
+  const titel = r.typ === 'zahlung' ? belegTitel(r, inhalt) : 'Rechnung';
   const reihen = inhalt.positionen.map(x => `<tr><td>${r.typ === 'klein' ? '1 × ' : ''}${esc(x.text)}${x.dauer ? `<span class="zeile2">Behandlungsdauer gesamt ${esc(x.dauer)} Minuten</span>` : ''}${x.vermerk ? `<span class="vermerk">${esc(x.vermerk)}</span>` : ''}</td><td class="r">${euro(x.betragCent)}</td></tr>${x.hausbesuchCent ? `<tr><td>Hausbesuch</td><td class="r">${euro(x.hausbesuchCent)}</td></tr>` : ''}`).join('');
-  const zahlung = inhalt.positionen[0] ? zahlungKurz(inhalt.positionen[0].zahlung) : '';
+  const x0 = inhalt.positionen[0];
+  const zahlsatz = !x0 ? '' : bezahlt(x0) ? `Bezahlt: ${zahlungKurz(x0.zahlung)}. Betrag dankend erhalten.` : 'Zahlung per Überweisung auf das unten angegebene Konto erbeten.';
   const fuer = p ? `<p class="fuer"><b>${esc(p.name)}</b>${v && r.typ === 'zahlung' ? `<br><span class="klein">${inhalt.behandlungNr ? `Behandlung ${inhalt.behandlungNr} von ${v.anzahl} laut ` : 'Laut '}Verordnung vom ${datumText(v.datum)}</span>` : ''}</p>` : '';
   return `<article class="paper bon">${briefkopf(pr)}${berichtigt}
   <p class="titel">${titel}</p><p class="klein nrzeile">Nr. ${nr} · ${kopfOrt}</p>
   ${fuer}
   <table><tbody>${reihen}<tr class="tot"><td>Summe</td><td class="r">${euro(summe)}</td></tr></tbody></table>
-  <p class="note">Bezahlt: ${zahlung}. Betrag dankend erhalten.<br>${esc(inhalt.steuerhinweis)}</p>
+  <p class="note">${zahlsatz}<br>${esc(inhalt.steuerhinweis)}</p>
   ${fusszeile(pr)}</article>`;
 }
 
