@@ -981,11 +981,13 @@ SEITEN.personen = () => {
     const b = behandlungenVon(s.id)[0];
     const g = gewerbeDerPerson(D, s.id);
     const gw = Object.keys(GEWERBE).filter(k => g[k]).join(' ');
-    return `<tr data-gewerbe="${gw}" data-such="${esc(leistungenVon(s.id).join(' '))}"><td data-l="Name"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}</td><td data-l="Geburtsdatum">${esc(datumText(p.geburtsdatum))}</td><td data-l="Kasse">${esc(p.kasse || '')}</td><td data-l="Serie">${v ? zaehlerHtml(zaehler(D, v)) : ''}</td><td data-l="Zuletzt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
+    const z = v ? zaehler(D, v) : null;
+    const kurz = [p.geburtsdatum ? `geb. ${datumText(p.geburtsdatum)}` : '', p.kasse || '', b ? '' : 'noch keine Behandlung'].filter(Boolean).join(' · ');
+    return `<tr data-gewerbe="${gw}" data-such="${esc(leistungenVon(s.id).join(' '))}"><td data-l="Name"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}</td><td class="kurz">${esc(kurz)}</td><td data-l="Geburtsdatum">${esc(datumText(p.geburtsdatum))}</td><td data-l="Kasse">${esc(p.kasse || '')}</td><td data-l="Serie">${z ? `${zaehlerHtml(z)}<small>${z.gemacht} von ${z.gesamt}</small>` : ''}</td><td data-l="Zuletzt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
   }).join('');
   return `<div class="spread"><div><h1>KundInnen</h1><p class="sub">${ps.length} ${ps.length === 1 ? 'Akte' : 'Akten'}, nach Nachname sortiert</p></div><button class="btn pri" type="button" data-aktion="neuePerson">+ Neue Akte</button></div>
   <div class="search"><span class="suchfeld"><input id="suche" type="search" placeholder="Name oder Leistung suchen …" aria-label="Name oder Leistung suchen" value="${esc(suche)}"><button type="button" class="suchweg" data-aktion="sucheLeeren" title="Suche löschen" aria-label="Suche löschen" ${suche ? '' : 'hidden'}>×</button></span><div class="chips">${[['alle', 'Alle'], ['heilmassage', 'Heilmassage'], ['gewerblich', 'Gewerblich']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
-  ${ps.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Geburtsdatum</th><th>Kasse</th><th>Serie</th><th>Zuletzt</th></tr></thead><tbody>${zeilen}</tbody></table></div>` : '<p class="leer">Noch keine Akten. Leg mit „+ Neue Akte“ die erste an, oder lade eine Sicherung.</p>'}`;
+  ${ps.length ? `<div class="scroll"><table class="akten"><thead><tr><th>Name</th><th class="kurz"></th><th>Geburtsdatum</th><th>Kasse</th><th>Serie</th><th>Zuletzt</th></tr></thead><tbody>${zeilen}</tbody></table></div>` : '<p class="leer">Noch keine Akten. Leg mit „+ Neue Akte“ die erste an, oder lade eine Sicherung.</p>'}`;
 };
 
 function filterAnwenden() {

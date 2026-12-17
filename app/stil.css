@@ -13,6 +13,7 @@
 --onside:#ffffff;                       /* Text auf Hauptknopf */
 --counter:light-dark(#0e4a56,#4fb3c4);  /* erledigte Behandlungen im Zähler */
 --acc:#ffb020;                          /* Akzent, Hinweise */
+--gold:light-dark(#c9a24e,#a88a45);     /* Trennlinien in Listen */
 --accink:#3a2600;                       /* Text auf Akzent */
 /* Status */
 --ok:light-dark(#1f7a55,#5fd3a1);
@@ -400,3 +401,31 @@ dialog.frage h2{margin-top:0}
 .fehlt{outline:3px solid var(--bad);outline-offset:1px;animation:fehltBlink .45s ease-in-out 3}
 @keyframes fehltBlink{50%{outline-color:transparent}}
 @media(prefers-reduced-motion:reduce){.fehlt{animation:none}}
+/* KundInnen-Liste: am PC Tabelle, am Handy ein Block pro Person */
+tr[hidden]{display:none!important}
+.akten .kurz,.akten td[data-l=Serie] small{display:none}
+@media(max-width:600px){
+.akten thead{display:none}
+.akten,.akten tbody{display:block}
+.akten tbody{border-top:1.5px solid color-mix(in srgb,var(--gold) 55%,transparent)}
+.akten tr{display:grid;grid-template-columns:8.2em minmax(0,1fr) auto;grid-template-areas:"n n p" "k k p" "z s p";column-gap:10px;position:relative;padding:14px 4px;border-bottom:1.5px solid color-mix(in srgb,var(--gold) 55%,transparent)}
+.akten tr::after{content:"›";grid-area:p;grid-row:1/-1;align-self:center;color:var(--gold);font-size:26px;font-weight:300;line-height:1}
+.akten td{border:0;padding:0}
+.akten td:empty{display:none}
+.akten td[data-l=Geburtsdatum],.akten td[data-l=Kasse]{display:none}
+.akten td[data-l=Name]{grid-area:n;font-size:19px;font-weight:700;line-height:1.25}
+.akten td[data-l=Name] a{text-decoration:none}
+.akten td[data-l=Name] a::after{content:"";position:absolute;inset:0}
+.akten td[data-l=Name] .pill{font-size:12px;vertical-align:2px;margin-left:4px}
+.akten td.kurz{display:block;grid-area:k;font-size:14px;color:var(--mute)}
+.akten td.kurz:empty,.akten td[data-l=Serie]:empty,.akten td[data-l=Zuletzt]:empty{display:none}
+.akten td[data-l=Zuletzt],.akten td[data-l=Serie]{margin-top:6px;font-size:14.5px;font-weight:500;white-space:nowrap}
+.akten td[data-l=Zuletzt]{grid-area:z}
+.akten td[data-l=Serie]{grid-area:s;display:flex;flex-wrap:wrap;align-items:center;gap:0 7px}
+.akten td[data-l=Zuletzt]::before,.akten td[data-l=Serie]::before{display:block;font-size:12px;font-weight:400;color:var(--mute);line-height:1.2}
+.akten td[data-l=Zuletzt]::before{content:"zuletzt behandelt"}
+.akten td[data-l=Serie]::before{content:"Serie";flex-basis:100%}
+.akten td[data-l=Serie] .counter{gap:2px}
+.akten td[data-l=Serie] .counter i{width:11px;height:11px}
+.akten td[data-l=Serie] small{display:inline;font-size:13px;font-weight:400;color:var(--mute)}
+}
