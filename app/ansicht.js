@@ -17,7 +17,7 @@ import {
 } from './rechnung.js';
 import {
   verbindungPruefen, buchungenAbholen, termintypenAbholen, arbeitszeitenAbholen, abgleichen, abholZeitraum, CalFehler,
-  buchen as calBuchen, verschieben as calVerschieben, absagen as calAbsagen, termintypId, buchungZuTermin,
+  buchen as calBuchen, verschieben as calVerschieben, absagen as calAbsagen, termintypId, buchungZuTermin, telefonInternational,
 } from './calcom.js';
 import {
   WOCHENTAGE, WOCHENTAGE_KURZ, MONATE, plusTage, plusMonate, wochentag, montagVon, minuten, uhrzeit, kalenderwoche, monatsRaster,
@@ -160,10 +160,14 @@ const FIG_H = 233.5;
 const GEGENANZEIGEN = ['Thrombose', 'Fieber, akute Infekte', 'Akute Entzündung', 'Schwangerschaft', 'Tumorerkrankung', 'Blutgerinnungshemmer', 'Bluthochdruck', 'Hauterkrankung', 'Offene Wunden', 'Herzerkrankung', 'Osteoporose'];
 
 let toastUhr;
+// Die Meldung liegt als Popover in der obersten Ebene, damit sie auch über offenen Fenstern steht.
+// Ist ein Fenster offen, steht sie oben, damit sie keine Knöpfe verdeckt.
 function toast(text, fehler = false) {
   const t = $('#toast');
   t.textContent = text;
   t.style.background = fehler ? 'var(--bad)' : '';
+  t.classList.toggle('oben', $$('dialog').some(d => d.open));
+  if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); }
   t.classList.add('on');
   clearTimeout(toastUhr);
   toastUhr = setTimeout(() => t.classList.remove('on'), fehler ? 6000 : 2800);
@@ -617,7 +621,17 @@ function terminDialog(datum = heuteISO(), minute = null) {
     const fd = new FormData(f2);
     const t = { datum: String(fd.get('datum')), uhrzeit: String(fd.get('uhrzeit')), dauerMin: Number(fd.get('dauer')), leistung: String(fd.get('leistung') || ''), toolNotiz: String(fd.get('toolNotiz') || '').trim(), quelle: 'händisch', personId: null, name: '' };
     const inCal = zustand.wo === 'cal';
-    if (inCal && !terminTyp(t.leistung)) { toast('Für Cal.com bitte einen Termintyp wählen.', true); return false; }
+    if (inCal && !terminTyp(t.leistung)) { fehlerZeigen('Für Cal.com bitte einen Termintyp wählen.', f2.leistung); return false; }
+    if (inCal && !zustand.personId && !zustand.neu) { fehlerZeigen('Bitte eine Person wählen oder „+ Neue Person“.'); return false; }
+    if (inCal) {
+      const tel = zustand.personId ? pd(zustand.personId).telefon : fd.get('telefon');
+      if (!telefonInternational(tel)) {
+        const was = String(tel || '').trim() ? 'Diese Telefonnummer versteht Cal.com nicht.' : 'Für Cal.com braucht es eine Telefonnummer.';
+        if (zustand.neu) fehlerZeigen(was, f2.telefon);
+        else fehlerZeigen(`${was} In den Stammdaten von ${esc(name(pd(zustand.personId)))} fehlt sie. <a href="#akte/${zustand.personId}/stamm">Zu den Stammdaten</a>`);
+        return false;
+      }
+    }
     if (!inCal && (!Number.isInteger(t.dauerMin) || t.dauerMin < 5 || t.dauerMin > 600)) { toast('Die Dauer muss eine ganze Zahl in Minuten sein.', true); return false; }
     const neue = [];
     if (zustand.personId) t.personId = zustand.personId;
@@ -640,7 +654,8 @@ function terminDialog(datum = heuteISO(), minute = null) {
         ts = await inCalBuchen({ datum: t.datum, m: minuten(t.uhrzeit), typName: terminTyp(t.leistung).name, personId: t.personId, name: t.personId ? name(k) : t.name, telefon: k.telefon || '', email: k.email || '', toolNotiz: t.toolNotiz });
       } catch (err) {
         if (!(err instanceof CalFehler)) throw err;
-        toast(err.message, true); return false;
+        fehlerZeigen(esc(err.message), /phone|telefon/i.test(err.message) && f2.telefon ? f2.telefon : null);
+        return false;
       }
     } else ts = neuerDatensatz('termin', t);
     await speichern([...neue, ts]);
@@ -652,7 +667,7 @@ function terminDialog(datum = heuteISO(), minute = null) {
   const personZeigen = () => {
     if (zustand.personId) { box.innerHTML = `<span class="lbl">Person</span><div class="gewaehlt"><span>${esc(name(pd(zustand.personId)))}</span><button type="button" class="btn sm" data-tp="andere">ändern</button></div>`; return; }
     if (zustand.neu) {
-      box.innerHTML = `<span class="lbl">Neue Person</span><div class="form"><label>Vorname<input name="vorname" value="${esc(zustand.vorname || '')}"></label><label>Nachname<input name="nachname" value="${esc(zustand.nachname || '')}"></label><label>Telefon<input name="telefon" type="tel"></label><label>E-Mail (freiwillig)<input name="email" type="email"></label>
+      box.innerHTML = `<span class="lbl">Neue Person</span><div class="form"><label>Vorname<input name="vorname" value="${esc(zustand.vorname || '')}"></label><label>Nachname<input name="nachname" value="${esc(zustand.nachname || '')}"></label><label>Telefon (Pflicht für Cal.com)<input name="telefon" type="tel"></label><label>E-Mail (freiwillig)<input name="email" type="email"></label>
       <label class="check" style="align-self:end"><input type="checkbox" name="akte" checked> gleich eine Akte anlegen</label></div><button type="button" class="btn sm" data-tp="andere" style="margin-top:6px">doch bestehende Person suchen</button>`;
       return;
     }
@@ -690,10 +705,26 @@ function terminDialog(datum = heuteISO(), minute = null) {
     f.querySelectorAll('[data-wo]').forEach(b => b.classList.toggle('on', b.dataset.wo === zustand.wo));
     f.dauer.disabled = inCal;
     f.querySelector('#tDauerText').textContent = inCal ? 'kommt vom Termintyp' : 'Min.';
+    if (fehlerDa) { fehlerDa = false; f.querySelector('#tWoText').classList.remove('fehlertext'); }
     f.querySelector('#tWoText').textContent = inCal ? 'Gebucht wird in Cal.com, die Dauer kommt vom Termintyp. An Cal.com gehen nur Name, Telefon, E-Mail (falls eingetragen), Termintyp und Zeit. Cal.com schickt der Person eine Bestätigung, wenn sie eine E-Mail-Adresse hat.' : 'Der Termin steht nur im Tool. Cal.com erfährt nichts davon, die Zeit bleibt dort frei buchbar.';
     f.querySelector('button[value=ok]').textContent = inCal ? 'In Cal.com buchen' : 'Eintragen';
   };
   f.querySelector('#tWo')?.addEventListener('click', e => { const b = e.target.closest('[data-wo]'); if (b) { zustand.wo = b.dataset.wo; woZeigen(); } });
+  // Fehler stehen an der Stelle des Hinweises unter dem Formular, das betroffene Feld wird rot eingerahmt.
+  let fehlerDa = false;
+  function fehlerZeigen(html, feld = null) {
+    const el = f.querySelector('#tWoText');
+    el.innerHTML = html;
+    el.classList.add('fehlertext');
+    fehlerDa = true;
+    f.querySelectorAll('.fehlt').forEach(x => x.classList.remove('fehlt'));
+    if (feld) { feld.classList.add('fehlt'); feld.focus(); }
+  }
+  f.addEventListener('input', e => {
+    e.target.classList?.remove('fehlt');
+    if (fehlerDa) { fehlerDa = false; f.querySelector('#tWoText').classList.remove('fehlertext'); woZeigen(); }
+  });
+  f.querySelector('#tWoText').addEventListener('click', e => { if (e.target.closest('a')) $('#dlg').close(); });
   woZeigen();
   personZeigen();
   warnZeigen();
@@ -757,7 +788,7 @@ function planPanel() {
   h += `<div class="gewaehlt"><span>${esc(name(p))}</span><button class="btn sm" type="button" data-aktion="planPerson">ändern</button></div>`;
   h += `<label class="plantyp">Termintyp${meta.calSchluessel ? ' in Cal.com' : ''}<select id="planTyp">${TERMINTYPEN.map(x => `<option ${x.name === P.typ ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>`;
   if (nn) h += `<p class="sample" style="margin:6px 0">Verordnung ${nn.gesamt} ×, <b>noch offen: ${nn.offen}</b> (gemacht und gebucht abgezogen)</p>`;
-  h += `<div class="knoepfe" style="margin-top:6px"><button class="btn sm pri" type="button" data-aktion="planBuchen" ${n && !P.laeuft ? '' : 'disabled'}>${P.laeuft ? 'Wird gebucht …' : `${n || ''} ${n === 1 ? 'Termin' : 'Termine'} ${meta.calSchluessel ? 'buchen' : 'eintragen'}`}</button><button class="btn sm" type="button" data-aktion="planAb">Abbrechen</button></div>`;
+  h += `<div class="knoepfe" style="margin-top:6px"><button class="btn sm pri" type="button" data-aktion="planBuchen" ${n && !P.laeuft && (!meta.calSchluessel || telefonInternational(p.telefon)) ? '' : 'disabled'}>${P.laeuft ? 'Wird gebucht …' : `${n || ''} ${n === 1 ? 'Termin' : 'Termine'} ${meta.calSchluessel ? 'buchen' : 'eintragen'}`}</button><button class="btn sm" type="button" data-aktion="planAb">Abbrechen</button></div>`;
   h += `<p class="sample" style="margin:8px 0 0">${schmal() ? 'Tippe im Kalender auf eine freie Stelle. Geplante Termine antippen zum Entfernen.' : 'Klick im Kalender auf freie Zeiten, auch in anderen Wochen. <b>Esc</b> nimmt den zuletzt geplanten zurück. Geplante Termine lassen sich mit der Maus ziehen, ein Klick entfernt sie.'}${folge ? ' Ein weiterer Klick ersetzt den Folgetermin.' : ''}</p>`;
   h += '<h3>Geplant</h3>';
   h += n ? l.map(it => {
@@ -771,7 +802,7 @@ function planPanel() {
   if (n && !folge) h += `<div class="knoepfe"><button class="btn sm" type="button" data-aktion="planVorschlag">Gleiche Zeit in den Folgewochen</button></div><p class="sample" style="margin:6px 0 0">Ein Klick auf ein Datum springt zu diesem Tag.</p>`;
   if (meta.calSchluessel) {
     const k = [p.telefon, p.email].filter(Boolean).join(' · ');
-    h += `<h3>Kontakt für Cal.com</h3><p class="sample" style="margin:0">${k ? esc(k) : 'Kein Telefon und keine E-Mail in den Stammdaten. Gebucht wird nur mit dem Namen.'}<br>An Cal.com gehen nur Name, Telefon, E-Mail, Termintyp und Zeit. Ändern lässt sich der Kontakt in den Stammdaten.</p>`;
+    h += `<h3>Kontakt für Cal.com</h3><p class="sample" style="margin:0">${telefonInternational(p.telefon) ? esc(k) : `<span class="ba">${p.telefon ? 'Diese Telefonnummer versteht Cal.com nicht.' : 'Kein Telefon in den Stammdaten.'} Für Cal.com ist es Pflicht.</span> <a href="#akte/${P.personId}/stamm">Zu den Stammdaten</a>`}<br>An Cal.com gehen nur Name, Telefon, E-Mail, Termintyp und Zeit. Ändern lässt sich der Kontakt in den Stammdaten.</p>`;
   }
   return h;
 }
