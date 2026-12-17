@@ -1,0 +1,288 @@
+// Rechnungen, Praxis-Daten und Kassen-Tarife. Ohne Browser-Abhängigkeiten, läuft auch in Node (Tests).
+//
+// Eine Rechnung ist ein Datensatz der Art „rechnung“:
+//   { typ: 'zahlung' | 'klein' | 'sammel', status: 'entwurf' | 'ausgestellt', nummer, ausgestelltAm,
+//     personId, verordnungId, behandlungIds, mitNamen, berichtigt: { altId, altNummer, altDatum, grund } | null,
+//     inhalt: null | { … }, storniert }
+// Solange ein Entwurf keinen eigenen Inhalt hat, wird er bei jedem Anzeigen aus Akte, Verordnung und
+// Behandlungen gebildet. Bearbeiten oder Ausstellen halten den Inhalt fest. Ausgestellte Rechnungen
+// ändern sich nicht mehr; eine Korrektur ist eine neue Rechnung mit Verweis auf die alte.
+
+import { aktuell, gueltig, behandlungenZu, serienLaenge, leistungenLautVerordnung, centZuEuro, textSicher as esc, STANDARDPREISE } from './daten.js';
+
+export const TYPEN = {
+  zahlung: 'Zahlungsbestätigung',
+  klein: 'Kleinbetragsrechnung',
+  sammel: 'Sammelrechnung',
+};
+
+// ---------- Praxis-Daten ----------
+// Ein einziger Eintrag mit fester ID, damit er beim Zusammenführen zweier Geräte derselbe bleibt.
+
+export const PRAXIS_ID = 'praxis-daten';
+
+export const PRAXIS_VORGABE = {
+  name: '',
+  beruf: 'Heilmasseur und gewerblicher Masseur',
+  adresse: '',
+  ort: '',
+  telefon: '',
+  email: '',
+  bank: '',
+  iban: '',
+  bic: '',
+  steuerMitVerordnung: 'Umsatzsteuerfrei gemäß § 6 Abs. 1 Z 19 UStG (Heilbehandlung).',
+  steuerOhneVerordnung: 'Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.',
+  nummerAb: '',
+  dauerMin: 50,
+  hausbesuchCent: 500,
+  preise: STANDARDPREISE,
+  tarife: null,
+};
+
+export function praxisSatz(datensaetze) {
+  return datensaetze.find(s => s.id === PRAXIS_ID && s.art === 'praxis') || null;
+}
+
+export function praxisDaten(datensaetze) {
+  const s = praxisSatz(datensaetze);
+  const p = s ? aktuell(s) : {};
+  return { ...PRAXIS_VORGABE, ...p, preise: { ...PRAXIS_VORGABE.preise, ...(p.preise || {}) } };
+}
+
+export function steuerhinweis(praxis, mitVerordnung) {
+  return mitVerordnung ? praxis.steuerMitVerordnung : praxis.steuerOhneVerordnung;
+}
+
+// ---------- Nummern ----------
+// Eine Nummernreihe für alle Belege: JJJJ-NNN, jedes Jahr wieder ab 001.
+
+const NUMMER = /^(\d{4})-(\d{1,6})$/;
+
+export function nummerTeile(n) {
+  const m = NUMMER.exec(String(n ?? '').trim());
+  return m ? { jahr: Number(m[1]), lfd: Number(m[2]) } : null;
+}
+
+export const nummerFormat = (jahr, lfd) => `${jahr}-${String(lfd).padStart(3, '0')}`;
+
+const ausgestellte = datensaetze => datensaetze.filter(s => s.art === 'rechnung' && aktuell(s).status === 'ausgestellt');
+
+// Nächste freie Nummer im Jahr. nummerAb (z. B. „2026-050“) gilt als Untergrenze für dieses Jahr.
+export function naechsteNummer(datensaetze, jahr, nummerAb = '') {
+  let max = 0;
+  for (const s of ausgestellte(datensaetze)) {
+    const t = nummerTeile(aktuell(s).nummer);
+    if (t && t.jahr === jahr) max = Math.max(max, t.lfd);
+  }
+  const ab = nummerTeile(nummerAb);
+  return nummerFormat(jahr, Math.max(max + 1, ab && ab.jahr === jahr ? ab.lfd : 1));
+}
+
+// Nummern, die mehr als einmal ausgestellt wurden (z. B. auf zwei Geräten gleichzeitig).
+export function doppelteNummern(datensaetze) {
+  const n = new Map();
+  for (const s of ausgestellte(datensaetze)) { const x = aktuell(s).nummer; n.set(x, (n.get(x) || 0) + 1); }
+  return [...n].filter(([, k]) => k > 1).map(([x]) => x).sort();
+}
+
+// ---------- Beziehungen ----------
+
+// Die ausgestellte Rechnung, die eine andere berichtigt.
+export function ersetztDurch(datensaetze, rechnungId) {
+  return ausgestellte(datensaetze).find(s => aktuell(s).berichtigt?.altId === rechnungId) || null;
+}
+
+// Gültige Belege einer Art zu einer Behandlung oder Verordnung: nicht verworfen, nicht berichtigt.
+export function rechnungenZu(datensaetze, { typ, behandlungId, verordnungId }) {
+  return gueltig(datensaetze, 'rechnung').filter(s => {
+    const r = aktuell(s);
+    if (typ && r.typ !== typ) return false;
+    if (behandlungId && !(r.behandlungIds || []).includes(behandlungId)) return false;
+    if (verordnungId && r.verordnungId !== verordnungId) return false;
+    return r.status === 'entwurf' || !ersetztDurch(datensaetze, s.id);
+  });
+}
+
+// Beleg-Nr. einer Behandlung: von Hand eingetragen, sonst die Nummer der ausgestellten Zahlungsbestätigung.
+export function belegNummer(datensaetze, behandlungSatz) {
+  const b = aktuell(behandlungSatz);
+  if (b.belegNr) return b.belegNr;
+  const z = rechnungenZu(datensaetze, { typ: 'zahlung', behandlungId: behandlungSatz.id }).find(s => aktuell(s).status === 'ausgestellt');
+  return z ? aktuell(z).nummer : '';
+}
+
+// Abgeschlossene Serien ohne Sammelrechnung.
+export function faelligeSammelrechnungen(datensaetze) {
+  return gueltig(datensaetze, 'verordnung').filter(v => {
+    const gesamt = serienLaenge(aktuell(v));
+    return gesamt > 0 && behandlungenZu(datensaetze, v.id).length >= gesamt && !rechnungenZu(datensaetze, { typ: 'sammel', verordnungId: v.id }).length;
+  });
+}
+
+// ---------- Inhalt ----------
+
+export const zahlungKurz = z => (z === 'bar' ? 'bar' : 'Bankomat');
+
+const personName = p => [p.vorname, p.nachname].filter(Boolean).join(' ');
+const datumSortiert = (a, b) => (aktuell(a).datum + a.angelegt).localeCompare(aktuell(b).datum + b.angelegt);
+
+export function praxisAuszug(praxis) {
+  const { name, beruf, adresse, ort, telefon, email, bank, iban, bic } = praxis;
+  return { name, beruf, adresse, ort, telefon, email, bank, iban, bic };
+}
+
+function personAuszug(p, voll) {
+  if (!p) return null;
+  return voll ? { name: personName(p), adresse: p.adresse || '', geburtsdatum: p.geburtsdatum || '', svnr: p.svnr || '', kasse: p.kasse || '' } : { name: personName(p), adresse: '', geburtsdatum: '', svnr: '', kasse: '' };
+}
+
+function verordnungAuszug(v) {
+  return { datum: v.datum || '', aerztin: v.aerztin || '', diagnose: v.diagnose || '', leistung: leistungenLautVerordnung(v).join(' + '), anzahl: serienLaenge(v), hausbesuch: !!v.hausbesuch };
+}
+
+function position(datensaetze, s) {
+  const b = aktuell(s);
+  return {
+    datum: b.datum,
+    text: (b.leistungen || []).join(' + '),
+    dauer: b.dauer ?? null,
+    zahlung: b.zahlung,
+    beleg: belegNummer(datensaetze, s),
+    betragCent: b.preisCent ?? 0,
+    hausbesuchCent: b.hausbesuchCent ?? null,
+    vermerk: b.vermerk || '',
+  };
+}
+
+// Bildet den Inhalt einer Rechnung aus den aktuellen Daten.
+export function inhaltBilden(datensaetze, r, datum) {
+  const praxis = praxisDaten(datensaetze);
+  const satz = id => datensaetze.find(s => s.id === id) || null;
+  const p = r.personId && satz(r.personId) ? aktuell(satz(r.personId)) : null;
+  const vSatz = r.verordnungId ? satz(r.verordnungId) : null;
+  const v = vSatz ? aktuell(vSatz) : null;
+  const basis = { datum, praxis: praxisAuszug(praxis), person: null, verordnung: null, behandlungNr: null, positionen: [], steuerhinweis: '' };
+
+  if (r.typ === 'sammel') {
+    const bs = vSatz ? behandlungenZu(datensaetze, vSatz.id).sort(datumSortiert) : [];
+    return { ...basis, person: personAuszug(p, true), verordnung: v ? verordnungAuszug(v) : null, positionen: bs.map(s => position(datensaetze, s)), steuerhinweis: steuerhinweis(praxis, true), behandlungIds: bs.map(s => s.id) };
+  }
+  const bSatz = (r.behandlungIds || []).map(satz).find(Boolean);
+  if (r.typ === 'zahlung') {
+    const b = bSatz ? aktuell(bSatz) : null;
+    const vz = b && b.verordnungId ? satz(b.verordnungId) : vSatz;
+    const reihe = vz ? behandlungenZu(datensaetze, vz.id).sort(datumSortiert) : [];
+    const nr = bSatz ? reihe.findIndex(s => s.id === bSatz.id) + 1 : 0;
+    return { ...basis, person: personAuszug(p, false), verordnung: vz ? verordnungAuszug(aktuell(vz)) : null, behandlungNr: nr > 0 ? nr : null, positionen: bSatz ? [position(datensaetze, bSatz)] : [], steuerhinweis: steuerhinweis(praxis, !!vz) };
+  }
+  // Kleinbetragsrechnung: ohne Verordnung, Name nur auf Wunsch.
+  return { ...basis, person: r.mitNamen ? personAuszug(p, false) : null, positionen: bSatz ? [{ ...position(datensaetze, bSatz), beleg: '' }] : [], steuerhinweis: steuerhinweis(praxis, false) };
+}
+
+// Inhalt, wie er angezeigt wird: festgehalten oder frisch gebildet.
+// Entwürfe zeigen immer die aktuellen Praxis-Daten, ausgestellte die vom Tag des Ausstellens.
+export function rechnungsInhalt(datensaetze, r, heute) {
+  if (!r.inhalt) return inhaltBilden(datensaetze, r, heute);
+  return r.status === 'entwurf' ? { ...r.inhalt, praxis: praxisAuszug(praxisDaten(datensaetze)) } : r.inhalt;
+}
+
+export const positionSumme = x => (Number(x.betragCent) || 0) + (Number(x.hausbesuchCent) || 0);
+export const summeCent = inhalt => inhalt.positionen.reduce((a, x) => a + positionSumme(x), 0);
+
+// Daten einer ausgestellten Rechnung. Der Inhalt wird festgehalten, die Nummer vergeben.
+export function ausstellen(datensaetze, r, heute) {
+  if (r.status !== 'entwurf') throw new Error('Diese Rechnung ist schon ausgestellt.');
+  if (r.berichtigt && !String(r.berichtigt.grund || '').trim()) throw new Error('Bitte bei „Bearbeiten“ den Grund der Berichtigung eintragen.');
+  const inhalt = { ...rechnungsInhalt(datensaetze, r, heute) };
+  if (!inhalt.positionen.length) throw new Error('Die Rechnung hat keine Positionen.');
+  if (!r.inhalt) inhalt.datum = heute;
+  const jahr = Number(String(inhalt.datum).slice(0, 4));
+  if (!(jahr > 2000)) throw new Error('Das Rechnungsdatum fehlt.');
+  const nummer = naechsteNummer(datensaetze, jahr, praxisDaten(datensaetze).nummerAb);
+  const behandlungIds = inhalt.behandlungIds || r.behandlungIds || [];
+  return { ...r, status: 'ausgestellt', nummer, ausgestelltAm: heute, inhalt, behandlungIds };
+}
+
+// Entwurf für die Berichtigung einer ausgestellten Rechnung.
+export function berichtigungEntwurf(altId, alt) {
+  if (alt.status !== 'ausgestellt') throw new Error('Nur ausgestellte Rechnungen werden korrigiert.');
+  return {
+    typ: alt.typ, status: 'entwurf', nummer: null, ausgestelltAm: null,
+    personId: alt.personId || null, verordnungId: alt.verordnungId || null, behandlungIds: [...(alt.behandlungIds || [])], mitNamen: !!alt.mitNamen,
+    berichtigt: { altId, altNummer: alt.nummer, altDatum: alt.inhalt.datum, grund: '' },
+    inhalt: JSON.parse(JSON.stringify(alt.inhalt)),
+  };
+}
+
+// ---------- Papier ----------
+
+const datumText = iso => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : esc(iso || ''));
+const zeilen = (...x) => x.filter(Boolean).map(esc).join('<br>');
+
+function praxisKasten(pr) {
+  const kontakt = [pr.telefon && `Tel. ${pr.telefon}`, pr.email].filter(Boolean).join(' · ');
+  return `<div class="stamp"><b>${esc(pr.name || 'Name in den Praxis-Daten eintragen')}</b>${pr.beruf ? '<br>' + esc(pr.beruf) : ''}${pr.adresse ? '<br>' + esc(pr.adresse) : ''}${kontakt ? '<br>' + esc(kontakt) : ''}</div>`;
+}
+
+function fusszeile(pr) {
+  const bank = [pr.bank, pr.iban && `IBAN ${pr.iban}`, pr.bic && `BIC ${pr.bic}`].filter(Boolean).join(' · ');
+  return bank ? `<div class="fuss">Bankverbindung für Überweisungen: ${esc(bank)}</div>` : '';
+}
+
+const euro = c => esc(centZuEuro(c));
+
+// Das Papier einer Rechnung als HTML. r: Rechnungsdaten, inhalt: Inhalt, sonst wie angezeigt.
+export function papierHtml(r, inhalt) {
+  const pr = inhalt.praxis;
+  const nr = r.status === 'ausgestellt' ? esc(r.nummer) : '<span class="ohnenr">(wird beim Ausstellen vergeben)</span>';
+  const kopfOrt = `${esc(pr.ort)}${pr.ort ? ', ' : ''}${datumText(inhalt.datum)}`;
+  const berichtigt = r.berichtigt ? `<p class="hinweis"><b>Berichtigte Rechnung.</b> Ersetzt die Rechnung Nr. ${esc(r.berichtigt.altNummer)} vom ${datumText(r.berichtigt.altDatum)}.${r.berichtigt.grund ? ` Grund: ${esc(r.berichtigt.grund)}` : ''}</p>` : '';
+  const summe = summeCent(inhalt);
+  const p = inhalt.person;
+  const v = inhalt.verordnung;
+
+  if (r.typ === 'sammel') {
+    const hb = inhalt.positionen.some(x => x.hausbesuchCent);
+    const sp = hb ? 7 : 6;
+    const reihen = inhalt.positionen.map((x, i) => `<tr><td>${i + 1}</td><td>${datumText(x.datum)}</td><td>${x.dauer ? esc(x.dauer) + ' Min.' : ''}</td><td>${zahlungKurz(x.zahlung)}</td><td>${esc(x.beleg)}</td>${hb ? `<td class="r">${x.hausbesuchCent ? euro(x.hausbesuchCent) : ''}</td>` : ''}<td class="r">${euro(positionSumme(x))}</td></tr>${x.vermerk ? `<tr class="vm"><td></td><td colspan="${sp - 1}">${esc(x.vermerk)}</td></tr>` : ''}`).join('');
+    return `<article class="paper a4">${berichtigt}
+  <div class="kopf"><div><p class="titel">Honorarnote Nr. ${nr}</p>${kopfOrt}</div>${praxisKasten(pr)}</div>
+  <div class="two"><div><b>Patientin</b><br>${zeilen(p && [p.name, p.geburtsdatum && `geb. ${datumText(p.geburtsdatum)}`].filter(Boolean).join(', '), p?.adresse, p && [p.svnr && `SV-Nr. ${p.svnr}`, p.kasse].filter(Boolean).join(' · '))}</div>
+  <div>${v ? `<b>Ärztliche Verordnung</b> vom ${datumText(v.datum)}<br>${zeilen(v.aerztin, v.diagnose && `Diagnose: ${v.diagnose}`)}` : ''}</div></div>
+  ${v ? `<p class="leist"><b>Leistung je Termin:</b> ${esc(v.leistung)}${hb ? ', dazu Hausbesuch (verordnet)' : ''}</p>` : ''}
+  <div class="scroll"><table class="kompakt"><thead><tr><th>Nr.</th><th>Datum</th><th>Dauer</th><th>Zahlung</th><th>Beleg-Nr.</th>${hb ? '<th class="r">Hausbesuch</th>' : ''}<th class="r">Betrag</th></tr></thead><tbody>${reihen}
+  <tr class="tot"><td colspan="${sp - 1}">Summe, ${inhalt.positionen.length} ${inhalt.positionen.length === 1 ? 'Behandlung' : 'Behandlungen'}</td><td class="r">${euro(summe)}</td></tr></tbody></table></div>
+  <p class="note">Alle Beträge wurden bei den Terminen bezahlt (siehe Beleg-Nr.), es ist nichts offen.<br>${esc(inhalt.steuerhinweis)}</p>
+  <div class="sig2"><div><div class="l">Unterschrift</div></div><div>${p && p.kasse === 'BVAEB' ? '<div class="l">Bestätigung Patientin</div>' : ''}</div></div>
+  ${fusszeile(pr)}</article>`;
+  }
+
+  const titel = r.typ === 'zahlung' ? 'Zahlungsbestätigung' : 'Rechnung';
+  const reihen = inhalt.positionen.map(x => `<tr><td>${r.typ === 'klein' ? '1 × ' : ''}${esc(x.text)}${x.dauer ? `<span class="zeile2">Behandlungsdauer gesamt ${esc(x.dauer)} Minuten</span>` : ''}${x.vermerk ? `<span class="vermerk">${esc(x.vermerk)}</span>` : ''}</td><td class="r">${euro(x.betragCent)}</td></tr>${x.hausbesuchCent ? `<tr><td>Hausbesuch</td><td class="r">${euro(x.hausbesuchCent)}</td></tr>` : ''}`).join('');
+  const zahlung = inhalt.positionen[0] ? zahlungKurz(inhalt.positionen[0].zahlung) : '';
+  const fuer = p ? `<p class="fuer"><b>${esc(p.name)}</b>${v && r.typ === 'zahlung' ? `<br><span class="klein">${inhalt.behandlungNr ? `Behandlung ${inhalt.behandlungNr} von ${v.anzahl} laut ` : 'Laut '}Verordnung vom ${datumText(v.datum)}</span>` : ''}</p>` : '';
+  return `<article class="paper bon">${berichtigt}
+  <p class="titel">${titel}</p><p class="klein nrzeile">Nr. ${nr} · ${kopfOrt}</p>
+  ${praxisKasten(pr)}
+  ${fuer}
+  <table><tbody>${reihen}<tr class="tot"><td>Summe</td><td class="r">${euro(summe)}</td></tr></tbody></table>
+  <p class="note">Bezahlt: ${zahlung}. Betrag dankend erhalten.<br>${esc(inhalt.steuerhinweis)}</p>
+  ${fusszeile(pr)}</article>`;
+}
+
+// ---------- Kassen-Tarife ----------
+// Zuschüsse pro Sitzung laut WKO „Heilmasseurzuschüsse nach Kassen 2026“. In den Praxis-Daten änderbar.
+
+export const KASSEN_SPALTEN = ['ÖGK', 'BVAEB', 'SVS'];
+export const KASSEN_TARIFE = [
+  ['Heilmassage 10 Min', '5,40 €', '5,70 €', '–'],
+  ['Heilmassage 20 Min', '10,60 €', '11,20 €', '5,66 € (ab 15 Min)'],
+  ['Bindegewebsmassage', '4,80 € (20 Min)', '5,30 €', '15,47 € (laut Blatt, Betrag prüfen)'],
+  ['Lymphdrainage 30 Min', '11,20 € (Lymphödem)', '11,90 € (Lymphödem)', '10,62 €'],
+  ['Lymphdrainage 45 Min', '16,90 € (Lymphödem)', '17,70 € (Lymphödem)', '15,91 € (Lymphödem, Phlebödem mit Ulcus cruris)'],
+  ['Lymphdrainage 60 Min', '–', '–', '21,22 € (wie 45 Min)'],
+  ['Hausbesuch, verordnet (Zuschlag)', '21,20 €', '22,20 €', '16,20 €'],
+];
+
+export const tarife = praxis => (Array.isArray(praxis.tarife) && praxis.tarife.length ? praxis.tarife : KASSEN_TARIFE);
