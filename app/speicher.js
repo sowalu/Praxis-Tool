@@ -3,7 +3,7 @@
 import { fingerabdruck, kopie } from './daten.js';
 
 const DB_NAME = 'praxis-tool';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbPromise = null;
 
 function oeffnen() {
@@ -14,6 +14,7 @@ function oeffnen() {
       const db = r.result;
       if (!db.objectStoreNames.contains('datensaetze')) db.createObjectStore('datensaetze', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'schluessel' });
+      if (!db.objectStoreNames.contains('entwuerfe')) db.createObjectStore('entwuerfe', { keyPath: 'schluessel' });
     };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => fehler(r.error);
@@ -46,14 +47,37 @@ export async function schreiben(datensaetze) {
   }
 }
 
-// Leert alle Datensätze und prüft danach, ob wirklich nichts mehr da ist. Meta-Einträge bleiben.
+// Leert alle Datensätze und Entwürfe und prüft danach, ob wirklich nichts mehr da ist. Meta-Einträge bleiben.
 export async function allesLoeschen() {
   const db = await oeffnen();
-  const t = db.transaction('datensaetze', 'readwrite');
+  const t = db.transaction(['datensaetze', 'entwuerfe'], 'readwrite');
   t.objectStore('datensaetze').clear();
+  t.objectStore('entwuerfe').clear();
   await fertig(t);
-  const rest = await anfrage(db.transaction('datensaetze').objectStore('datensaetze').count());
-  if (rest !== 0) throw new SpeicherFehler('Beim Löschen ist etwas schiefgegangen. Bitte die Seite neu laden und nachsehen.');
+  const r = db.transaction(['datensaetze', 'entwuerfe']);
+  const rest = await Promise.all([anfrage(r.objectStore('datensaetze').count()), anfrage(r.objectStore('entwuerfe').count())]);
+  if (rest[0] + rest[1] !== 0) throw new SpeicherFehler('Beim Löschen ist etwas schiefgegangen. Bitte die Seite neu laden und nachsehen.');
+}
+
+// Entwürfe: angefangene Eingaben, die noch nicht gespeichert sind. Sie bleiben nur in diesem Browser
+// und kommen nicht in die Sicherung.
+export async function entwuerfeLaden() {
+  const db = await oeffnen();
+  return anfrage(db.transaction('entwuerfe').objectStore('entwuerfe').getAll());
+}
+
+export async function entwurfSchreiben(entwurf) {
+  const db = await oeffnen();
+  const t = db.transaction('entwuerfe', 'readwrite');
+  t.objectStore('entwuerfe').put(kopie(entwurf));
+  await fertig(t);
+}
+
+export async function entwurfLoeschen(schluessel) {
+  const db = await oeffnen();
+  const t = db.transaction('entwuerfe', 'readwrite');
+  t.objectStore('entwuerfe').delete(schluessel);
+  await fertig(t);
 }
 
 export async function metaLesen(schluessel) {

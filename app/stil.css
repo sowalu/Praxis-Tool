@@ -181,3 +181,27 @@ nav .mobil{display:none}
 .infotext p{margin:0 0 6px}.infotext p:last-child{margin:0}
 .ktext{margin:0 0 12px}
 .geaendert{color:var(--warn)}
+
+/* Suche mit Knopf zum Leeren */
+.suchfeld{position:relative;flex:1 1 220px;display:flex}
+.suchfeld input{flex:1;padding-right:48px}
+.suchfeld input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
+.suchweg{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:50%;background:none;color:var(--mute);font-size:24px;line-height:1;padding:0}
+.suchweg:hover{background:var(--pane);color:var(--ink)}
+.suchweg[hidden]{display:none}
+/* Angefangene, noch nicht gespeicherte Eingaben */
+.hint.entwurf{align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.hint.entwurf>div{flex:1 1 220px}
+nav .offen{margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.15);display:flex;flex-direction:column;gap:2px}
+nav .offen[hidden]{display:none}
+nav .offen p{font-size:13px;opacity:.8;margin:0 12px 4px}
+nav .offen a{flex-direction:column;align-items:flex-start;line-height:1.25;padding:8px 12px;box-shadow:inset 3px 0 0 var(--acc)}
+nav .offen a small{font-size:13px;opacity:.8;font-weight:400}
+.offenleiste{display:none}
+@media(max-width:760px){
+nav .offen{display:none}
+.offenleiste:not([hidden]){display:flex;gap:8px;overflow-x:auto;margin:-8px 0 16px;padding-bottom:4px}
+.offenleiste a{flex:none;display:flex;flex-direction:column;border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:10px;padding:6px 12px;color:inherit;text-decoration:none;line-height:1.25;background:var(--pane);min-height:44px}
+.offenleiste a small{font-size:13px;color:var(--mute)}
+.offenleiste a.on{border-color:var(--acc)}
+}

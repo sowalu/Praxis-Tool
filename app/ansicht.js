@@ -7,7 +7,7 @@ import {
   euroZuCent, centZuEuro, bereinigeDoku, textSicher as esc, dokuAlsText,
   paket, zusammenfuehren, fingerabdruck, TERMINTYPEN, terminTyp, behandlungsVorgabe, vorschlaegeZuTermin,
 } from './daten.js';
-import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern } from './speicher.js';
+import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern, entwuerfeLaden, entwurfSchreiben, entwurfLoeschen } from './speicher.js';
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 import { verbindungPruefen, buchungenAbholen, termintypenAbholen, abgleichen, heuteZeitraum, CalFehler } from './calcom.js';
 
@@ -36,6 +36,87 @@ async function speichern(saetze) {
   meta.letzteAenderung = jetzt();
   await metaSchreiben('letzteAenderung', meta.letzteAenderung);
   fussZeigen();
+}
+
+// ---------- Entwürfe ----------
+// Angefangene Eingaben (Behandlung, Stammdaten, Erstanamnese) werden laufend im Browser abgelegt,
+// damit ein Seitenwechsel nichts verliert. Erst „Speichern“ macht daraus einen Eintrag.
+// Ein Entwurf entsteht nur, wenn sich die Eingaben vom gespeicherten Stand unterscheiden.
+
+const entwuerfe = new Map();
+const ENTWURF_TITEL = { behandlung: 'Behandlung', stamm: 'Stammdaten', anamnese: 'Erstanamnese' };
+const entwurfSchluessel = (art, pid, bid) => [art, pid, bid].filter(Boolean).join('/');
+let entwurfKette = Promise.resolve();
+let entwurfUhr;
+
+function entwurfAblegen(schluessel, entwurf) {
+  const alt = entwuerfe.get(schluessel);
+  if (!entwurf && !alt) return;
+  if (entwurf && alt && JSON.stringify(alt.werte) === JSON.stringify(entwurf.werte)) return;
+  if (entwurf) entwuerfe.set(schluessel, entwurf); else entwuerfe.delete(schluessel);
+  entwurfKette = entwurfKette.then(() => (entwurf ? entwurfSchreiben(entwurf) : entwurfLoeschen(schluessel))).catch(zeigeFehler);
+  offenZeigen();
+}
+
+// Liest die offenen Formulare der Seite und legt sie als Entwurf ab (oder entfernt den Entwurf,
+// wenn nichts mehr vom gespeicherten Stand abweicht). „ausser“ wird übersprungen.
+function entwuerfeFesthalten(ausser = null) {
+  clearTimeout(entwurfUhr);
+  const ablegen = (k, art, pid, bid, werte, grund) => {
+    if (k === ausser) return;
+    entwurfAblegen(k, JSON.stringify(werte.vergleich) === JSON.stringify(grund) ? null : { schluessel: k, art, pid, bid: bid || null, werte: werte.roh, zeit: jetzt() });
+  };
+  if ($('#behForm') && form && !form.fertig) {
+    const w = behandlungStand();
+    ablegen(entwurfSchluessel('behandlung', form.pid, form.bid), 'behandlung', form.pid, form.bid, { roh: w, vergleich: w }, form.grund);
+  }
+  const sf = $('#stammForm');
+  if (sf && nachId.get(sf.dataset.pid)) {
+    const pid = sf.dataset.pid;
+    ablegen(entwurfSchluessel('stamm', pid), 'stamm', pid, null, { roh: stammAusForm(sf, true), vergleich: stammAusForm(sf) }, stammGrund(aktuell(nachId.get(pid))));
+  }
+  const af = $('#anamneseForm');
+  if (af && nachId.get(af.dataset.pid)) {
+    const pid = af.dataset.pid;
+    const alt = anamneseVon(pid);
+    ablegen(entwurfSchluessel('anamnese', pid), 'anamnese', pid, null, { roh: anamneseWerte(af, true), vergleich: anamneseWerte(af) }, anamneseGrund(alt ? aktuell(alt) : {}));
+  }
+}
+
+const entwurfBald = () => { clearTimeout(entwurfUhr); entwurfUhr = setTimeout(() => entwuerfeFesthalten(), 400); };
+for (const ev of ['input', 'change', 'click', 'pointerup']) {
+  document.addEventListener(ev, e => { if (e.target.closest?.('#behForm, #stammForm, #anamneseForm')) entwurfBald(); });
+}
+addEventListener('pagehide', () => entwuerfeFesthalten());
+document.addEventListener('visibilitychange', () => { if (document.hidden) entwuerfeFesthalten(); });
+
+// Doku in eine Form bringen, die sich mit dem Inhalt des Eingabefelds vergleichen lässt.
+function dokuNormal(html) {
+  const t = document.createElement('div');
+  t.innerHTML = bereinigeDoku(html);
+  return t.textContent.trim() ? bereinigeDoku(t.innerHTML) : '';
+}
+
+function zeitKurz(iso) {
+  const d = new Date(iso);
+  const uhr = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return d.toDateString() === new Date().toDateString() ? `heute ${uhr}` : `${pad(d.getDate())}.${pad(d.getMonth() + 1)}., ${uhr}`;
+}
+
+const entwurfHinweis = (e, zusatz = '') => `<div class="hint entwurf"><div><b>Noch nicht gespeichert</b><span>Angefangen, zuletzt geändert ${esc(zeitKurz(e.zeit))}. Gilt erst nach dem Speichern.${zusatz}</span></div><button type="button" class="btn sm" data-aktion="entwurfVerwerfen" data-k="${esc(e.schluessel)}">Entwurf verwerfen</button></div>`;
+
+function offenZeigen() {
+  const liste = [...entwuerfe.values()].filter(e => pd(e.pid)).sort((a, b) => b.zeit.localeCompare(a.zeit));
+  const hier = location.hash;
+  const links = liste.map(e => {
+    const ziel = e.art === 'behandlung' ? `#behandlung/${e.pid}${e.bid ? '/' + e.bid : ''}` : `#akte/${e.pid}/${e.art}`;
+    const b = e.bid ? nachId.get(e.bid) : null;
+    const was = b ? `Behandlung vom ${datumText(aktuell(b).datum)}` : ENTWURF_TITEL[e.art];
+    return `<a href="${ziel}" data-offen class="${hier === ziel ? 'on' : ''}"><span>${esc(name(pd(e.pid)))}</span><small>${esc(was)}, ${esc(zeitKurz(e.zeit))}</small></a>`;
+  }).join('');
+  const nav = $('#offen'), mobil = $('#offenMobil');
+  if (nav) { nav.hidden = !liste.length; nav.innerHTML = liste.length ? `<p>Noch nicht gespeichert</p>${links}` : ''; }
+  if (mobil) { mobil.hidden = !liste.length; mobil.innerHTML = links; }
 }
 
 // ---------- Hilfen ----------
@@ -195,6 +276,7 @@ async function calAbholen(meldung = false) {
 }
 
 let filter = 'alle';
+let suche = '';
 SEITEN.personen = () => {
   const ps = personen().map(s => ({ s, p: aktuell(s) })).sort((a, b) => (a.p.nachname || '').localeCompare(b.p.nachname || '', 'de') || (a.p.vorname || '').localeCompare(b.p.vorname || '', 'de'));
   const zeilen = ps.map(({ s, p }) => {
@@ -203,12 +285,12 @@ SEITEN.personen = () => {
     return `<tr data-typ="${istKundin(p) ? 'kundin' : 'patientin'}"><td data-l="Name"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${istKundin(p) ? ' <span class="pill">Kundin</span>' : ''}</td><td data-l="Geburtsdatum">${esc(datumText(p.geburtsdatum))}</td><td data-l="Kasse">${esc(istKundin(p) ? '' : p.kasse || '')}</td><td data-l="Serie">${v ? zaehlerHtml(zaehler(D, v)) : ''}</td><td data-l="Zuletzt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
   }).join('');
   return `<div class="spread"><div><h1>Patientinnen und Kundinnen</h1><p class="sub">${ps.length} ${ps.length === 1 ? 'Akte' : 'Akten'}, nach Nachname sortiert</p></div><button class="btn pri" type="button" data-aktion="neuePerson">+ Neue Akte</button></div>
-  <div class="search"><input id="suche" type="search" placeholder="Name suchen …" aria-label="Name suchen"><div class="chips">${[['alle', 'Alle'], ['patientin', 'Patientinnen'], ['kundin', 'Kundinnen']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
+  <div class="search"><span class="suchfeld"><input id="suche" type="search" placeholder="Name suchen …" aria-label="Name suchen" value="${esc(suche)}"><button type="button" class="suchweg" data-aktion="sucheLeeren" title="Suche löschen" aria-label="Suche löschen" ${suche ? '' : 'hidden'}>×</button></span><div class="chips">${[['alle', 'Alle'], ['patientin', 'Patientinnen'], ['kundin', 'Kundinnen']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
   ${ps.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Geburtsdatum</th><th>Kasse</th><th>Serie</th><th>Zuletzt</th></tr></thead><tbody>${zeilen}</tbody></table></div>` : '<p class="leer">Noch keine Akten. Leg mit „+ Neue Akte“ die erste an, oder lade eine Sicherung.</p>'}`;
 };
 
 function filterAnwenden() {
-  const q = ($('#suche')?.value || '').toLowerCase();
+  const q = suche.trim().toLowerCase();
   $$('tbody tr').forEach(r => { r.hidden = !(r.textContent.toLowerCase().includes(q) && (filter === 'alle' || r.dataset.typ === filter)); });
 }
 
@@ -273,12 +355,32 @@ const ANAMNESE_FELDER = [
   ['gesundheit', [['vorerkrankungen', 'Vorerkrankungen, Operationen, Unfälle'], ['medikamente', 'Medikamente'], ['allergien', 'Allergien (auch Öle, Cremes)'], ['alltag', 'Beruf, Sport, Alltag']]],
 ];
 
+function anamneseWerte(f, roh = false) {
+  const fd = new FormData(f);
+  const a = {};
+  for (const [, felder] of ANAMNESE_FELDER) for (const [k] of felder) a[k] = roh ? String(fd.get(k) || '') : String(fd.get(k) || '').trim();
+  a.gegenanzeigen = fd.getAll('ga').map(String).sort();
+  a.datenschutz = fd.get('datenschutz') === 'on';
+  a.erinnerung = fd.get('erinnerung') === 'on';
+  return a;
+}
+
+function anamneseGrund(alt) {
+  const a = {};
+  for (const [, felder] of ANAMNESE_FELDER) for (const [k] of felder) a[k] = String(alt[k] || '');
+  a.gegenanzeigen = [...(alt.gegenanzeigen || [])].map(String).sort();
+  a.datenschutz = !!alt.datenschutz;
+  a.erinnerung = !!alt.erinnerung;
+  return a;
+}
+
 function anamneseHtml(pid) {
   const s = anamneseVon(pid);
-  const a = s ? aktuell(s) : {};
+  const e = entwuerfe.get(entwurfSchluessel('anamnese', pid));
+  const a = { ...(s ? aktuell(s) : {}), ...(e ? e.werte : {}) };
   const ta = (k, l) => `<label class="w">${l}<textarea name="${k}" rows="2">${esc(a[k] || '')}</textarea></label>`;
   const ga = a.gegenanzeigen || [];
-  return `<form id="anamneseForm"><div class="spread" style="margin-bottom:12px"><span class="sample">${s ? `Angelegt am ${zeitText(angelegtAm(s))}${wurdeGeaendert(s) ? `, zuletzt geändert am ${zeitText(geaendertAm(s))}` : ''}` : 'Noch nicht ausgefüllt.'}</span></div>
+  return `<form id="anamneseForm" data-pid="${esc(pid)}">${e ? entwurfHinweis(e, ' Ein gewähltes Foto wird nicht gemerkt.') : ''}<div class="spread" style="margin-bottom:12px"><span class="sample">${s ? `Angelegt am ${zeitText(angelegtAm(s))}${wurdeGeaendert(s) ? `, zuletzt geändert am ${zeitText(geaendertAm(s))}` : ''}` : 'Noch nicht ausgefüllt.'}</span></div>
   <div class="grid2"><div class="card"><h2 style="margin-top:0">Beschwerden</h2><div class="form">${ANAMNESE_FELDER[0][1].map(([k, l]) => ta(k, l)).join('')}</div></div>
   <div class="card"><h2 style="margin-top:0">Gesundheit</h2><div class="form">${ANAMNESE_FELDER[1][1].map(([k, l]) => ta(k, l)).join('')}</div></div></div>
   <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Gegenanzeigen</h2><div class="facts">${GEGENANZEIGEN.map(x => `<label class="check"><input type="checkbox" name="ga" value="${esc(x)}" ${ga.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div><p class="sample">Angekreuzte Punkte stehen bei jeder Behandlung oben neben dem Namen.</p></div>
@@ -299,18 +401,26 @@ function stammFelder(p = {}) {
   }).join('') + `<label>Art<select name="typ"><option value="patientin" ${p.typ !== 'kundin' ? 'selected' : ''}>Patientin (mit Verordnung)</option><option value="kundin" ${p.typ === 'kundin' ? 'selected' : ''}>Kundin (ohne Verordnung)</option></select></label>`;
 }
 
-function stammAusForm(f) {
+function stammAusForm(f, roh = false) {
   const fd = new FormData(f);
   const p = {};
-  for (const [k] of STAMM) p[k] = String(fd.get(k) || '').trim();
+  for (const [k] of STAMM) p[k] = roh ? String(fd.get(k) || '') : String(fd.get(k) || '').trim();
   p.typ = fd.get('typ') === 'kundin' ? 'kundin' : 'patientin';
+  return p;
+}
+
+function stammGrund(alt) {
+  const p = {};
+  for (const [k] of STAMM) p[k] = String(alt[k] || '');
+  p.typ = alt.typ === 'kundin' ? 'kundin' : 'patientin';
   return p;
 }
 
 function stammHtml(pid) {
   const s = nachId.get(pid);
   const p = aktuell(s);
-  if (stammEdit) return `<form id="stammForm" class="card"><div class="form">${stammFelder(p)}</div><div class="row" style="margin-top:12px"><button class="btn" type="button" data-aktion="stammAbbrechen">Abbrechen</button><button class="btn pri" type="submit">Stammdaten speichern</button></div></form>`;
+  const e = entwuerfe.get(entwurfSchluessel('stamm', pid));
+  if (stammEdit || e) return `<form id="stammForm" class="card" data-pid="${esc(pid)}">${e ? entwurfHinweis(e) : ''}<div class="form">${stammFelder(e ? { ...p, ...e.werte } : p)}</div><div class="row" style="margin-top:12px"><button class="btn" type="button" data-aktion="stammAbbrechen">Abbrechen</button><button class="btn pri" type="submit">Stammdaten speichern</button></div></form>`;
   return `<div class="card"><div class="facts">${STAMM.filter(([k]) => k !== 'vorname' && k !== 'nachname').map(([k, l, t]) => `<div>${l}<b>${esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Art<b>${istKundin(p) ? 'Kundin' : 'Patientin'}</b></div></div>
   <div class="row" style="margin-top:12px"><button class="btn sm" type="button" data-aktion="stammAendern">Stammdaten ändern</button></div></div>`;
 }
@@ -334,17 +444,33 @@ SEITEN.behandlung = (pid, bid) => {
   const v = vSatz ? aktuell(vSatz) : null;
   const vorige = behandlungenVon(pid).filter(s => s.id !== bid);
   const vorgabe = behandlungsVorgabe(D, pid, heuteISO());
-  form = {
-    pid, bid, vId: vSatz ? vSatz.id : null,
+  // Reihenfolge der Felder wie in behandlungStand(), damit der Vergleich stimmt.
+  const grund = {
+    datum: a ? a.datum : heuteISO(),
+    preis: centZuEuro(a ? a.preisCent : vorgabe.preisCent).replace(' €', ''),
     aufVerordnung: a ? !!a.verordnungId : !!vSatz,
     leistungOhne: a && !a.verordnungId ? a.leistungen[0] : vorgabe.leistungOhne,
     zahlung: a ? a.zahlung : 'bankomat',
     schmerz: a ? a.schmerz : null,
+    doku: dokuNormal(a ? a.doku : ''),
     striche: a ? kopie(a.striche || []) : [],
+  };
+  const entwurf = entwuerfe.get(entwurfSchluessel('behandlung', pid, bid));
+  const w = entwurf ? { ...grund, ...kopie(entwurf.werte) } : grund;
+  form = {
+    pid, bid, vId: vSatz ? vSatz.id : null,
+    aufVerordnung: w.aufVerordnung,
+    leistungOhne: w.leistungOhne,
+    zahlung: w.zahlung,
+    schmerz: w.schmerz,
+    striche: kopie(w.striche),
     geist: (vorige[0] && aktuell(vorige[0]).striche) || [],
+    grund,
+    fertig: false,
   };
   const z = vSatz ? zaehler(D, vSatz) : null;
   const hinweise = [];
+  if (entwurf) hinweise.push(entwurfHinweis(entwurf, ' Zählt erst dann zur Serie.'));
   if (a) hinweise.push(`<div class="hint ok"><div><b>Behandlung vom ${esc(datumText(a.datum))} ergänzen oder ändern</b><span>Beim Speichern ersetzt die neue Fassung die bisherige.</span></div></div>`);
   if (!a && z && z.naechsteIstLetzte) hinweise.push('<div class="hint"><div><b>Letzte Behandlung der Serie</b><span>Danach ist die Sammelrechnung fällig.</span></div></div>');
   if (!a && z && z.fertig) hinweise.push('<div class="hint bad"><div><b>Die Serie ist schon voll</b><span>Trag zuerst eine neue Verordnung ein, oder buche ohne Verordnung.</span></div></div>');
@@ -352,15 +478,15 @@ SEITEN.behandlung = (pid, bid) => {
   const feld = 'min-height:40px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg)';
   return akteKopf(pid, true) + `${hinweise.join('')}
   <form id="behForm">
-  <div class="bar" style="margin-top:12px"><label>Datum <input type="date" name="datum" required value="${esc(a ? a.datum : heuteISO())}" style="${feld}"></label>
+  <div class="bar" style="margin-top:12px"><label>Datum <input type="date" name="datum" required value="${esc(w.datum)}" style="${feld}"></label>
   <span id="leistungBox"></span>
-  <label>Preis <input name="preis" inputmode="decimal" required value="${esc(centZuEuro(a ? a.preisCent : vorgabe.preisCent).replace(' €', ''))}" aria-label="Preis in Euro" style="width:100px;${feld}"> €</label>
+  <label>Preis <input name="preis" inputmode="decimal" required value="${esc(w.preis)}" aria-label="Preis in Euro" style="width:100px;${feld}"> €</label>
   <span class="row" style="gap:8px">Zahlung <span class="seg" id="zahlung"><button type="button" data-z="bankomat">Bankomat</button><button type="button" data-z="bar">bar</button></span></span>
   <span class="pain" id="schmerzBox">Schmerz <input type="range" min="0" max="10" id="schmerz" aria-label="Schmerz 0 bis 10"><b id="schmerzWert"></b><button type="button" class="btn sm" id="schmerzWeg">nicht erfassen</button></span></div>
   <p id="gleicherTag" class="fehler" hidden></p>
   <div class="work">
    <section class="panel"><div class="tool"><button type="button" data-cmd="bold" title="Fett (Strg+B)">B</button><button type="button" data-cmd="insertUnorderedList" title="Liste">• Liste</button><span class="sample" style="margin-left:auto">Strg+B macht Text fett</span></div>
-   <div class="ed" id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Doku" data-ph="Was ist dir heute aufgefallen? Befund, Behandlung, Reaktion …">${a ? bereinigeDoku(a.doku) : ''}</div>
+   <div class="ed" id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Doku" data-ph="Was ist dir heute aufgefallen? Befund, Behandlung, Reaktion …">${bereinigeDoku(w.doku)}</div>
    ${vorige.length ? `<details style="border-top:1px solid var(--line);padding:8px 16px"><summary class="sample" style="cursor:pointer">Letzte Behandlungen lesen</summary>${vorige.slice(0, 3).map(s => `<div class="alt"><div class="zeit">${esc(datumText(aktuell(s).datum))}</div><div class="doc">${bereinigeDoku(aktuell(s).doku)}</div></div>`).join('')}</details>` : ''}
    </section>
    <section class="panel"><div class="tool" id="palette">${FARBEN.map(([c, l], i) => `<button type="button" class="sw ${i === 0 ? 'on' : ''}" style="background:var(--${c})" data-farbe="${c}" title="${l}" aria-label="${l}"></button>`).join('')}
@@ -370,7 +496,7 @@ SEITEN.behandlung = (pid, bid) => {
     <div class="figs">${['v', 'h'].map(f => `<div class="fig" data-fig="${f}"><span class="lbl">${f === 'v' ? 'vorne' : 'hinten'}</span>${figurSvg([], f)}<svg class="ghost" viewBox="0 0 120 ${FIG_H}"></svg><canvas></canvas></div>`).join('')}</div>
    </section>
   </div>
-  <div class="save">${a ? '<button type="button" class="btn" data-aktion="stornieren">Stornieren</button>' : ''}<a class="btn" href="#akte/${pid}" style="text-decoration:none">Abbrechen</a><button type="submit" class="btn pri">Behandlung speichern</button></div>
+  <div class="save">${a ? '<button type="button" class="btn" data-aktion="stornieren">Stornieren</button>' : ''}<button type="button" class="btn" data-aktion="behandlungAbbrechen">Abbrechen</button><button type="submit" class="btn pri">Behandlung speichern</button></div>
   </form><h2 style="margin-top:32px">Bisher</h2>` + akteTabs(pid);
 };
 
@@ -476,6 +602,26 @@ function behandlungEinrichten() {
   };
 }
 
+// Was gerade im Formular steht, in derselben Feld-Reihenfolge wie „grund“ in SEITEN.behandlung.
+function behandlungStand() {
+  const f = $('#behForm');
+  return {
+    datum: f.datum.value,
+    preis: f.preis.value.trim(),
+    aufVerordnung: form.aufVerordnung,
+    leistungOhne: form.leistungOhne,
+    zahlung: form.zahlung,
+    schmerz: form.schmerz,
+    doku: dokuNormal($('#ed').innerHTML),
+    striche: form.striche,
+  };
+}
+
+function behandlungFertig() {
+  form.fertig = true;
+  entwurfAblegen(entwurfSchluessel('behandlung', form.pid, form.bid), null);
+}
+
 function behandlungAusForm() {
   const f = $('#behForm');
   const preisCent = euroZuCent(f.preis.value);
@@ -500,7 +646,7 @@ async function behandlungSpeichern() {
   const daten = behandlungAusForm();
   if (form.bid) {
     const alt = nachId.get(form.bid);
-    if (JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { toast('Nichts geändert.'); location.hash = `#akte/${form.pid}`; return; }
+    if (JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { behandlungFertig(); toast('Nichts geändert.'); location.hash = `#akte/${form.pid}`; return; }
     await speichern([neueFassung(alt, daten)]);
     toast('Gespeichert.');
   } else {
@@ -511,6 +657,7 @@ async function behandlungSpeichern() {
     const z = daten.verordnungId ? zaehler(D, nachId.get(daten.verordnungId)) : null;
     toast(z ? (z.fertig ? `Gespeichert. Serie abgeschlossen (${z.gemacht} von ${z.gesamt}), die Sammelrechnung ist fällig.` : `Gespeichert. ${z.gemacht} von ${z.gesamt} Behandlungen.`) : 'Gespeichert.');
   }
+  behandlungFertig();
   aktTab = 'verlauf';
   location.hash = `#akte/${form.pid}`;
 }
@@ -674,6 +821,7 @@ function loeschenWarnen() {
     knopf.disabled = true;
     await allesLoeschen();
     D = []; indizieren();
+    entwuerfe.clear(); form = null; suche = '';
     meta.letzteAenderung = null;
     await metaSchreiben('letzteAenderung', null);
     fussZeigen(); zeigen();
@@ -879,11 +1027,17 @@ function route() {
 }
 
 let letzteSeite = '';
-function zeigen() {
+let letzterHash = null;
+const AKTE_TABS = ['verlauf', 'verordnungen', 'anamnese', 'stamm'];
+function zeigen(ausser = null) {
+  entwuerfeFesthalten(ausser);
   const r = route();
   const schluessel = r.seite + '/' + (r.a || '');
   if (schluessel !== letzteSeite) { stammEdit = false; if (r.seite === 'akte' && !letzteSeite.startsWith('behandlung/' + r.a)) aktTab = 'verlauf'; }
+  if (location.hash !== letzterHash && r.seite === 'akte' && AKTE_TABS.includes(r.b)) aktTab = r.b;
   letzteSeite = schluessel;
+  letzterHash = location.hash;
+  offenZeigen();
   $$('nav a[data-nav]').forEach(x => x.classList.toggle('on', x.dataset.nav === (r.seite === 'akte' || r.seite === 'behandlung' ? 'personen' : r.seite)));
   const el = $('#inhalt');
   try {
@@ -899,7 +1053,8 @@ function zeigen() {
 
 function aktePid() { const r = route(); return r.seite === 'akte' || r.seite === 'behandlung' ? r.a : null; }
 
-function akteInhaltNeu() {
+function akteInhaltNeu(ausser = null) {
+  entwuerfeFesthalten(ausser);
   const pid = aktePid();
   if (!pid || !$('#akteInhalt')) return;
   $('#akteInhalt').innerHTML = akteInhalt(pid);
@@ -909,6 +1064,14 @@ function akteInhaltNeu() {
 document.addEventListener('click', async e => {
   const info = e.target.closest('[data-info]');
   if (info) { const t = document.getElementById(info.dataset.info); t.hidden = !t.hidden; info.classList.toggle('on', !t.hidden); info.setAttribute('aria-expanded', !t.hidden); return; }
+  const offen = e.target.closest('[data-offen]');
+  if (offen) {
+    const ziel = offen.getAttribute('href');
+    const [seite, , t] = ziel.slice(1).split('/');
+    if (seite === 'akte' && AKTE_TABS.includes(t)) aktTab = t;
+    if (location.hash === ziel) { e.preventDefault(); zeigen(); }
+    return;
+  }
   const tab = e.target.closest('[data-tab]');
   if (tab) { aktTab = tab.dataset.tab; stammEdit = false; akteInhaltNeu(); return; }
   const fi = e.target.closest('[data-filter]');
@@ -934,7 +1097,29 @@ document.addEventListener('click', async e => {
       toast('Schlüssel entfernt.'); zeigen();
     }
     else if (k === 'stammAendern') { stammEdit = true; akteInhaltNeu(); }
-    else if (k === 'stammAbbrechen') { stammEdit = false; akteInhaltNeu(); }
+    else if (k === 'stammAbbrechen') {
+      const sf = $('#stammForm');
+      const sk = entwurfSchluessel('stamm', sf.dataset.pid);
+      if (JSON.stringify(stammAusForm(sf)) !== JSON.stringify(stammGrund(aktuell(nachId.get(sf.dataset.pid)))) && !confirm('Deine Änderungen an den Stammdaten verwerfen?')) return;
+      stammEdit = false; entwurfAblegen(sk, null); akteInhaltNeu(sk);
+    } else if (k === 'behandlungAbbrechen') {
+      if (JSON.stringify(behandlungStand()) !== JSON.stringify(form.grund) && !confirm('Deine Eingaben zu dieser Behandlung verwerfen?')) return;
+      behandlungFertig();
+      location.hash = `#akte/${form.pid}`;
+    } else if (k === 'entwurfVerwerfen') {
+      if (!confirm('Entwurf verwerfen? Deine Eingaben gehen verloren.')) return;
+      const sk = a.dataset.k;
+      if (sk.startsWith('stamm/')) stammEdit = false;
+      entwurfAblegen(sk, null);
+      toast('Entwurf verworfen.');
+      zeigen(sk);
+    } else if (k === 'sucheLeeren') {
+      suche = '';
+      const q = $('#suche');
+      if (q) { q.value = ''; q.focus(); }
+      a.hidden = true;
+      filterAnwenden();
+    }
     else if (k === 'terminAbsagen') {
       const s = nachId.get(a.dataset.id);
       const vonCal = aktuell(s).quelle === 'cal.com';
@@ -948,6 +1133,7 @@ document.addEventListener('click', async e => {
       if (!confirm('Diese Behandlung stornieren? Sie zählt dann nicht mehr zur Serie, bleibt aber in der Akte sichtbar.')) return;
       const s = nachId.get(form.bid);
       await speichern([neueFassung(s, { ...aktuell(s), storniert: true })]);
+      behandlungFertig();
       toast('Storniert.');
       location.hash = `#akte/${form.pid}`;
     }
@@ -963,7 +1149,9 @@ document.addEventListener('submit', async e => {
       const s = nachId.get(pid);
       const neu = stammAusForm(f);
       if (JSON.stringify(neu) !== JSON.stringify(aktuell(s))) { await speichern([neueFassung(s, neu)]); toast('Stammdaten gespeichert.'); }
-      stammEdit = false; zeigen();
+      const sk = entwurfSchluessel('stamm', pid);
+      entwurfAblegen(sk, null);
+      stammEdit = false; zeigen(sk);
     } catch (err) { zeigeFehler(err); }
   } else if (f.id === 'anamneseForm') {
     e.preventDefault();
@@ -976,16 +1164,24 @@ document.addEventListener('submit', async e => {
       a.gegenanzeigen = fd.getAll('ga').map(String);
       a.datenschutz = fd.get('datenschutz') === 'on';
       a.erinnerung = fd.get('erinnerung') === 'on';
+      const ak = entwurfSchluessel('anamnese', pid);
       a.foto = (await fotoVerkleinern(f.foto.files[0])) || (alt ? aktuell(alt).foto || null : null);
-      if (alt && JSON.stringify(a) === JSON.stringify(aktuell(alt))) { toast('Nichts geändert.'); return; }
+      if (alt && JSON.stringify(a) === JSON.stringify(aktuell(alt))) { entwurfAblegen(ak, null); toast('Nichts geändert.'); zeigen(ak); return; }
       await speichern([alt ? neueFassung(alt, a) : neuerDatensatz('anamnese', a)]);
+      entwurfAblegen(ak, null);
       toast('Anamnese gespeichert.');
-      zeigen();
+      zeigen(ak);
     } catch (err) { zeigeFehler(err); }
   }
 });
 
-document.addEventListener('input', e => { if (e.target.id === 'suche') filterAnwenden(); });
+document.addEventListener('input', e => {
+  if (e.target.id !== 'suche') return;
+  suche = e.target.value;
+  const x = $('.suchweg');
+  if (x) x.hidden = !suche;
+  filterAnwenden();
+});
 addEventListener('hashchange', () => {
   if ($('#dlg').open) $('#dlg').close();
   zeigen();
@@ -1001,11 +1197,13 @@ async function start() {
     meta.passwort = (await metaLesen('sicherungsPasswort')) || null;
     meta.calSchluessel = (await metaLesen('calSchluessel')) || null;
     meta.dauerhaft = await dauerhaftAnfordern();
+    for (const e of await entwuerfeLaden()) entwuerfe.set(e.schluessel, e);
   } catch (err) {
     $('#inhalt').innerHTML = '<h1>Daten lassen sich nicht öffnen</h1><p class="fehler">Der Browser erlaubt den Zugriff auf den Speicher nicht. In einem privaten Fenster geht das Tool nicht.</p>';
     zeigeFehler(err);
     return;
   }
+  for (const [k, e] of entwuerfe) if (!nachId.get(e.pid)) entwurfAblegen(k, null);
   fussZeigen();
   zeigen();
   if (route().seite === 'heute') calAbholen();
