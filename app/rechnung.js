@@ -8,7 +8,7 @@
 // Behandlungen gebildet. Bearbeiten oder Ausstellen halten den Inhalt fest. Ausgestellte Rechnungen
 // ändern sich nicht mehr; eine Korrektur ist eine neue Rechnung mit Verweis auf die alte.
 
-import { aktuell, gueltig, behandlungenZu, serienLaenge, leistungenLautVerordnung, centZuEuro, textSicher as esc, STANDARDPREISE } from './daten.js';
+import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, centZuEuro, textSicher as esc, STANDARDPREISE } from './daten.js';
 
 export const TYPEN = {
   zahlung: 'Zahlungsbestätigung',
@@ -189,6 +189,37 @@ export function rechnungsInhalt(datensaetze, r, heute) {
 
 export const positionSumme = x => (Number(x.betragCent) || 0) + (Number(x.hausbesuchCent) || 0);
 export const summeCent = inhalt => inhalt.positionen.reduce((a, x) => a + positionSumme(x), 0);
+
+// ---------- Kleinunternehmergrenze ----------
+// Jahresumsatz brutto gegen die Grenze nach § 6 Abs. 1 Z 27 UStG. Umsätze mit Verordnung (Z 19) zählen nicht mit.
+// Gezählt werden gültige Behandlungen ohne Verordnung (Preis und Hausbesuch, nach Behandlungsdatum) und
+// ausgestellte Kleinbetragsrechnungen ohne Behandlung (nach Rechnungsdatum, ohne berichtigte).
+
+export const KLEINUNTERNEHMERGRENZE_CENT = 5500000;
+export const TOLERANZ_PROZENT = 10;
+export const WARNUNG_AB_PROZENT = 90;
+
+export function umsatzGewerblich(datensaetze, jahr) {
+  const imJahr = d => String(d || '').slice(0, 4) === String(jahr);
+  let cent = 0;
+  for (const s of gueltig(datensaetze, 'behandlung')) {
+    const b = aktuell(s);
+    if (gewerbeVon(b) === 'gewerblich' && imJahr(b.datum)) cent += positionSumme({ betragCent: b.preisCent, hausbesuchCent: b.hausbesuchCent });
+  }
+  for (const s of gueltig(datensaetze, 'rechnung')) {
+    const r = aktuell(s);
+    if (r.typ !== 'klein' || r.status !== 'ausgestellt' || (r.behandlungIds || []).length || !r.inhalt || ersetztDurch(datensaetze, s.id)) continue;
+    if (imJahr(r.inhalt.datum)) cent += summeCent(r.inhalt);
+  }
+  return cent;
+}
+
+// Stufe: ok, nah (ab 90 %), ueber (über der Grenze, innerhalb der Toleranz), ueberToleranz.
+export function grenzeStand(cent, grenzeCent = KLEINUNTERNEHMERGRENZE_CENT) {
+  const toleranzCent = grenzeCent + Math.round(grenzeCent * TOLERANZ_PROZENT / 100);
+  const stufe = cent > toleranzCent ? 'ueberToleranz' : cent > grenzeCent ? 'ueber' : cent * 100 >= grenzeCent * WARNUNG_AB_PROZENT ? 'nah' : 'ok';
+  return { cent, grenzeCent, toleranzCent, prozent: Math.floor(cent * 100 / grenzeCent), stufe };
+}
 
 // Daten einer ausgestellten Rechnung. Der Inhalt wird festgehalten, die Nummer vergeben.
 export function ausstellen(datensaetze, r, heute) {

@@ -139,6 +139,19 @@ export function laufendeVerordnung(datensaetze, personId) {
   return vs.find(v => !zaehler(datensaetze, v).fertig) || null;
 }
 
+// Gewerbe einer Behandlung: mit Verordnung Heilmassage, sonst gewerbliche Massage.
+export const GEWERBE = { heilmassage: 'Heilmassage', gewerblich: 'gewerblich' };
+export const gewerbeVon = b => (b.verordnungId ? 'heilmassage' : 'gewerblich');
+
+// Welche Gewerbe in einer Akte vorkommen. Eine Verordnung allein zählt schon als Heilmassage.
+export function gewerbeDerPerson(datensaetze, personId) {
+  const bs = gueltig(datensaetze, 'behandlung').filter(s => aktuell(s).personId === personId).map(aktuell);
+  return {
+    heilmassage: bs.some(b => gewerbeVon(b) === 'heilmassage') || gueltig(datensaetze, 'verordnung').some(s => aktuell(s).personId === personId),
+    gewerblich: bs.some(b => gewerbeVon(b) === 'gewerblich'),
+  };
+}
+
 export function verordnungsText(v) {
   return (v.leistungen || []).filter(l => l.wortlaut).map(l => `${l.anzahl} × ${l.wortlaut}`).join(', ');
 }
@@ -155,10 +168,10 @@ export const STANDARDPREIS_CENT = STANDARDPREISE.heilmassage;
 // Termintypen, wie sie in Cal.com heißen. Sie geben Vorgaben für neue Akten und Behandlungen:
 // Art der Akte, Leistung ohne Verordnung und Preis. Eine offene Verordnung geht immer vor.
 export const TERMINTYPEN = [
-  { name: 'Heilmassage, 50 Min.', typ: 'patientin', leistungOhne: 'Massage, 50 Min.', preis: 'heilmassage', preisCent: STANDARDPREISE.heilmassage },
-  { name: 'Lymphdrainage, 50 Min.', typ: 'patientin', leistungOhne: 'Lymphdrainage, 50 Min.', preis: 'lymphdrainage', preisCent: STANDARDPREISE.lymphdrainage },
-  { name: 'Entspannungsmassage, 50 Min.', typ: 'kundin', leistungOhne: 'Massage, 50 Min.', preis: 'entspannung', preisCent: STANDARDPREISE.entspannung },
-  { name: "Massage für's Team, 50 Min.", typ: 'kundin', leistungOhne: 'Massage, 50 Min.', preis: 'team', preisCent: STANDARDPREISE.team },
+  { name: 'Heilmassage, 50 Min.', mitVerordnung: true, leistungOhne: 'Massage, 50 Min.', preis: 'heilmassage', preisCent: STANDARDPREISE.heilmassage },
+  { name: 'Lymphdrainage, 50 Min.', mitVerordnung: true, leistungOhne: 'Lymphdrainage, 50 Min.', preis: 'lymphdrainage', preisCent: STANDARDPREISE.lymphdrainage },
+  { name: 'Entspannungsmassage, 50 Min.', mitVerordnung: false, leistungOhne: 'Massage, 50 Min.', preis: 'entspannung', preisCent: STANDARDPREISE.entspannung },
+  { name: "Massage für's Team, 50 Min.", mitVerordnung: false, leistungOhne: 'Massage, 50 Min.', preis: 'team', preisCent: STANDARDPREISE.team },
 ];
 
 const typSchluessel = t => String(t ?? '').toLowerCase().replace(/[^a-zäöüß]/g, '').replace(/min$/, '');
