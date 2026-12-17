@@ -220,9 +220,9 @@ export function berichtigungEntwurf(altId, alt) {
 const datumText = iso => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : esc(iso || ''));
 const zeilen = (...x) => x.filter(Boolean).map(esc).join('<br>');
 
-function praxisKasten(pr) {
+function briefkopf(pr) {
   const kontakt = [pr.telefon && `Tel. ${pr.telefon}`, pr.email].filter(Boolean).join(' · ');
-  return `<div class="stamp"><b>${esc(pr.name || 'Name in den Praxis-Daten eintragen')}</b>${pr.beruf ? '<br>' + esc(pr.beruf) : ''}${pr.adresse ? '<br>' + esc(pr.adresse) : ''}${kontakt ? '<br>' + esc(kontakt) : ''}</div>`;
+  return `<div class="briefkopf"><div><b>${esc(pr.name || 'Name in den Praxis-Daten eintragen')}</b>${pr.beruf ? '<br>' + esc(pr.beruf) : ''}</div><div class="r2">${zeilen(pr.adresse, kontakt)}</div></div>`;
 }
 
 function fusszeile(pr) {
@@ -246,8 +246,8 @@ export function papierHtml(r, inhalt) {
     const hb = inhalt.positionen.some(x => x.hausbesuchCent);
     const sp = hb ? 7 : 6;
     const reihen = inhalt.positionen.map((x, i) => `<tr><td>${i + 1}</td><td>${datumText(x.datum)}</td><td>${x.dauer ? esc(x.dauer) + ' Min.' : ''}</td><td>${zahlungKurz(x.zahlung)}</td><td>${esc(x.beleg)}</td>${hb ? `<td class="r">${x.hausbesuchCent ? euro(x.hausbesuchCent) : ''}</td>` : ''}<td class="r">${euro(positionSumme(x))}</td></tr>${x.vermerk ? `<tr class="vm"><td></td><td colspan="${sp - 1}">${esc(x.vermerk)}</td></tr>` : ''}`).join('');
-    return `<article class="paper a4">${berichtigt}
-  <div class="kopf"><div><p class="titel">Honorarnote Nr. ${nr}</p>${kopfOrt}</div>${praxisKasten(pr)}</div>
+    return `<article class="paper a4">${briefkopf(pr)}${berichtigt}
+  <div class="kopf"><p class="titel">Honorarnote Nr. ${nr}</p>${kopfOrt}</div>
   <div class="two"><div><b>Patientin</b><br>${zeilen(p && [p.name, p.geburtsdatum && `geb. ${datumText(p.geburtsdatum)}`].filter(Boolean).join(', '), p?.adresse, p && [p.svnr && `SV-Nr. ${p.svnr}`, p.kasse].filter(Boolean).join(' · '))}</div>
   <div>${v ? `<b>Ärztliche Verordnung</b> vom ${datumText(v.datum)}<br>${zeilen(v.aerztin, v.diagnose && `Diagnose: ${v.diagnose}`)}` : ''}</div></div>
   ${v ? `<p class="leist"><b>Leistung je Termin:</b> ${esc(v.leistung)}${hb ? ', dazu Hausbesuch (verordnet)' : ''}</p>` : ''}
@@ -262,9 +262,8 @@ export function papierHtml(r, inhalt) {
   const reihen = inhalt.positionen.map(x => `<tr><td>${r.typ === 'klein' ? '1 × ' : ''}${esc(x.text)}${x.dauer ? `<span class="zeile2">Behandlungsdauer gesamt ${esc(x.dauer)} Minuten</span>` : ''}${x.vermerk ? `<span class="vermerk">${esc(x.vermerk)}</span>` : ''}</td><td class="r">${euro(x.betragCent)}</td></tr>${x.hausbesuchCent ? `<tr><td>Hausbesuch</td><td class="r">${euro(x.hausbesuchCent)}</td></tr>` : ''}`).join('');
   const zahlung = inhalt.positionen[0] ? zahlungKurz(inhalt.positionen[0].zahlung) : '';
   const fuer = p ? `<p class="fuer"><b>${esc(p.name)}</b>${v && r.typ === 'zahlung' ? `<br><span class="klein">${inhalt.behandlungNr ? `Behandlung ${inhalt.behandlungNr} von ${v.anzahl} laut ` : 'Laut '}Verordnung vom ${datumText(v.datum)}</span>` : ''}</p>` : '';
-  return `<article class="paper bon">${berichtigt}
+  return `<article class="paper bon">${briefkopf(pr)}${berichtigt}
   <p class="titel">${titel}</p><p class="klein nrzeile">Nr. ${nr} · ${kopfOrt}</p>
-  ${praxisKasten(pr)}
   ${fuer}
   <table><tbody>${reihen}<tr class="tot"><td>Summe</td><td class="r">${euro(summe)}</td></tr></tbody></table>
   <p class="note">Bezahlt: ${zahlung}. Betrag dankend erhalten.<br>${esc(inhalt.steuerhinweis)}</p>
