@@ -12,7 +12,7 @@ import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaf
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 import {
   TYPEN, PRAXIS_ID, praxisSatz, praxisDaten, nummerTeile, naechsteNummer, doppelteNummern, ersetztDurch, rechnungenZu, belegNummer,
-  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, berichtigungEntwurf, papierHtml, zahlungKurz,
+  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, ZAHLUNGSARTEN, zahlungArt, offeneUeberweisungen, belegTitel, bezahlt, berichtigungEntwurf, papierHtml, zahlungKurz,
   KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug, umsatzGewerblich, grenzeStand, TOLERANZ_PROZENT,
 } from './rechnung.js';
 import { verbindungPruefen, buchungenAbholen, termintypenAbholen, arbeitszeitenAbholen, abgleichen, abholZeitraum, CalFehler } from './calcom.js';
@@ -135,6 +135,7 @@ const pad = n => String(n).padStart(2, '0');
 const heuteISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const datumText = iso => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : iso || '');
 const zeitText = iso => { const d = new Date(iso); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const seitText = t => (t <= 0 ? 'heute' : t === 1 ? '1 Tag' : `${t} Tagen`);
 const tageSeit = iso => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null);
 
 const personen = () => gueltig(D, 'person');
@@ -756,7 +757,7 @@ function verlaufHtml(pid) {
   return `<div class="list">${bs.map((s, i) => {
     const b = aktuell(s);
     const beleg = belegNummer(D, s);
-    const info = [GEWERBE[gewerbeVon(b)], b.leistungen.join(' + '), b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
+    const info = [GEWERBE[gewerbeVon(b)], b.leistungen.join(' + '), b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
     return `<details class="beh" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
     <div class="bbody"><div><div class="doc">${bereinigeDoku(b.doku) || '<span class="sample">Keine Doku.</span>'}</div>
     ${b.vermerk ? `<p class="sample">Vermerk für die Rechnung: ${esc(b.vermerk)}</p>` : ''}
@@ -882,7 +883,8 @@ SEITEN.behandlung = (pid, bid) => {
     preis: centZuEuro(a ? a.preisCent : vorgabe.preisCent).replace(' €', ''),
     aufVerordnung: a ? !!a.verordnungId : !!vSatz,
     leistungOhne: a && !a.verordnungId ? a.leistungen[0] : vorgabe.leistungOhne,
-    zahlung: a ? a.zahlung : 'bankomat',
+    zahlung: a ? zahlungArt(a.zahlung) : 'bankomat',
+    eingegangen: !!(a && a.uewEingegangen),
     dauer: String(a ? a.dauer ?? pr.dauerMin : pr.dauerMin),
     belegNr: a ? a.belegNr || '' : '',
     hausbesuch: a ? (a.hausbesuchCent != null ? centZuEuro(a.hausbesuchCent).replace(' €', '') : '') : hbMoeglich ? centZuEuro(pr.hausbesuchCent).replace(' €', '') : '',
@@ -920,7 +922,8 @@ SEITEN.behandlung = (pid, bid) => {
   <div class="bar" style="margin-top:12px"><label>Datum <input type="date" name="datum" required value="${esc(w.datum)}" style="${feld}"></label>
   <span id="leistungBox"></span>
   <label>Preis <input name="preis" inputmode="decimal" required value="${esc(w.preis)}" aria-label="Preis in Euro" style="width:100px;${feld}"> €</label>
-  <span class="row" style="gap:8px">Zahlung <span class="seg" id="zahlung"><button type="button" data-z="bankomat">Bankomat</button><button type="button" data-z="bar">bar</button></span></span>
+  <span class="row" style="gap:8px">Zahlung <span class="seg" id="zahlung">${ZAHLUNGSARTEN.map(([z, , kurz]) => `<button type="button" data-z="${z}"${z === 'ueberweisung' ? ' title="Überweisung"' : ''}>${kurz}</button>`).join('')}</span>
+  <label id="uewBox" hidden><input type="checkbox" name="uewEingegangen" ${w.eingegangen ? 'checked' : ''}> eingegangen</label></span>
   <label>Dauer <input name="dauer" type="number" min="1" max="600" required value="${esc(w.dauer)}" style="width:80px;${feld}"> Min.</label>
   <label>Beleg-Nr. <input name="belegNr" value="${esc(w.belegNr)}" placeholder="vom Block" style="width:120px;${feld}"></label>
   ${hbMoeglich ? `<label>Hausbesuch <input name="hausbesuch" inputmode="decimal" value="${esc(w.hausbesuch)}" aria-label="Hausbesuch in Euro" style="width:70px;${feld}"> €</label>` : ''}
@@ -955,6 +958,7 @@ function leistungBoxZeigen() {
 
 function zahlungZeigen() {
   $$('#zahlung button').forEach(b => b.classList.toggle('on', b.dataset.z === form.zahlung));
+  $('#uewBox').hidden = form.zahlung !== 'ueberweisung';
 }
 
 function schmerzZeigen() {
@@ -1054,6 +1058,7 @@ function behandlungStand() {
     aufVerordnung: form.aufVerordnung,
     leistungOhne: form.leistungOhne,
     zahlung: form.zahlung,
+    eingegangen: f.uewEingegangen.checked,
     dauer: f.dauer.value.trim(),
     belegNr: f.belegNr.value,
     hausbesuch: f.hausbesuch ? f.hausbesuch.value.trim() : '',
@@ -1089,7 +1094,8 @@ function behandlungAusForm() {
     datum,
     leistungen: v ? leistungenLautVerordnung(v) : [form.leistungOhne],
     preisCent,
-    zahlung: form.zahlung === 'bar' ? 'bar' : 'bankomat',
+    zahlung: zahlungArt(form.zahlung),
+    ...(form.zahlung === 'ueberweisung' ? { uewEingegangen: f.uewEingegangen.checked } : {}),
     dauer,
     belegNr: f.belegNr.value.trim(),
     hausbesuchCent,
@@ -1124,7 +1130,7 @@ async function behandlungSpeichern() {
 
 let rFilter = 'alle';
 const rSatz = id => { const s = nachId.get(id); return s && s.art === 'rechnung' ? s : null; };
-const rTitel = r => (r.berichtigt ? 'Berichtigte ' + (r.typ === 'sammel' ? 'Sammelrechnung' : TYPEN[r.typ]) : TYPEN[r.typ]);
+const rTitel = (r, inh = rechnungsInhalt(D, r, heuteISO())) => (r.berichtigt ? 'Berichtigte ' + (r.typ === 'sammel' ? 'Sammelrechnung' : belegTitel(r, inh)) : belegTitel(r, inh));
 const rName = (r, inhalt) => (inhalt.person ? inhalt.person.name : r.personId && pd(r.personId) && r.typ !== 'klein' ? name(pd(r.personId)) : 'ohne Namen');
 
 function rStatus(s) {
@@ -1145,7 +1151,7 @@ function rechnungsTabelle(saetze, leer) {
   return `<div class="scroll"><table class="stack"><thead><tr><th>Nr.</th><th>Datum</th><th>Name</th><th>Art</th><th style="text-align:right">Betrag</th><th>Status</th></tr></thead><tbody>${sortiert.map(s => {
     const r = aktuell(s);
     const inh = rechnungsInhalt(D, r, h);
-    return `<tr><td><a href="#rechnung/${s.id}">${r.nummer ? esc(r.nummer) : 'Entwurf'}</a></td><td>${esc(datumText(inh.datum))}</td><td>${esc(rName(r, inh))}</td><td>${esc(rTitel(r))}</td><td style="text-align:right">${esc(centZuEuro(summeCent(inh)))}</td><td>${rStatus(s)}</td></tr>`;
+    return `<tr><td><a href="#rechnung/${s.id}">${r.nummer ? esc(r.nummer) : 'Entwurf'}</a></td><td>${esc(datumText(inh.datum))}</td><td>${esc(rName(r, inh))}</td><td>${esc(rTitel(r, inh))}</td><td style="text-align:right">${esc(centZuEuro(summeCent(inh)))}</td><td>${rStatus(s)}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
@@ -1154,8 +1160,9 @@ function belegKnopf(s) {
   const b = aktuell(s);
   const typ = b.verordnungId ? 'zahlung' : 'klein';
   const da = rechnungenZu(D, { typ, behandlungId: s.id })[0];
-  if (da) { const r = aktuell(da); return `<a class="btn sm" href="#rechnung/${da.id}" style="text-decoration:none">${TYPEN[typ]} ${r.nummer ? esc(r.nummer) : '(Entwurf)'}</a>`; }
-  return `<button class="btn sm" type="button" data-aktion="rechnungNeu" data-typ="${typ}" data-id="${s.id}">${TYPEN[typ]}</button>`;
+  if (da) { const r = aktuell(da); return `<a class="btn sm" href="#rechnung/${da.id}" style="text-decoration:none">${esc(rTitel(r))} ${r.nummer ? esc(r.nummer) : '(Entwurf)'}</a>`; }
+  const ohneGeld = typ === 'zahlung' && b.zahlung === 'ueberweisung' && !b.uewEingegangen;
+  return `<button class="btn sm" type="button" data-aktion="rechnungNeu" data-typ="${typ}" data-id="${s.id}">${ohneGeld ? 'Rechnung' : TYPEN[typ]}</button>`;
 }
 
 function sammelKnopf(vSatz, z) {
@@ -1173,10 +1180,12 @@ SEITEN.rechnungen = () => {
   const liste = alle.filter(s => { const r = aktuell(s); return rFilter === 'alle' || (rFilter === 'entwurf' ? r.status === 'entwurf' : r.typ === rFilter); });
   const faellig = faelligeSammelrechnungen(D);
   const doppelt = doppelteNummern(D);
+  const uew = offeneUeberweisungen(D);
   return `<div class="spread"><div><h1>Rechnungen</h1><p class="sub">Eine Nummernreihe für alle Belege, jedes Jahr wieder ab 001. Nächste Nummer: <b>${esc(naechsteNummer(D, jahr, pr.nummerAb))}</b></p></div><button class="btn" type="button" data-aktion="kleinFrei">+ Kleinbetragsrechnung</button></div>
   ${grenzeHtml(jahr)}
   ${!pr.name || !pr.adresse ? '<div class="hint bad" style="margin-bottom:12px"><div><b>Praxis-Daten fehlen</b><span>Name und Adresse stehen auf jeder Rechnung. <a href="#praxis">Praxis-Daten eintragen</a></span></div></div>' : ''}
   ${doppelt.length ? `<div class="hint bad" style="margin-bottom:12px"><div><b>Nummer doppelt vergeben: ${esc(doppelt.join(', '))}</b><span>Das passiert, wenn auf zwei Geräten gleichzeitig ausgestellt wird. Stell Rechnungen nur auf einem Gerät aus und korrigiere eine der beiden.</span></div></div>` : ''}
+  ${uew.length ? `<h2 style="margin-top:0">Offene Überweisungen</h2><div class="scroll" style="margin-bottom:20px"><table class="stack" id="uewListe"><thead><tr><th>Name</th><th>Termin</th><th>Offen seit</th><th class="zahl">Betrag</th><th></th></tr></thead><tbody>${uew.map(o => `<tr><td data-l="Name"><a href="#akte/${o.personId}">${esc(name(pd(o.personId) || {}))}</a></td><td data-l="Termin">${esc(datumText(o.datum))}</td><td data-l="Offen seit">${seitText(tageSeit(o.datum))}</td><td data-l="Betrag" class="zahl">${esc(centZuEuro(o.betragCent))}</td><td><button type="button" class="btn sm" data-aktion="uewEingegangen" data-id="${o.satz.id}">Eingegangen</button></td></tr>`).join('')}<tr><td class="nurpc"><b>Summe</b></td><td></td><td></td><td data-l="Summe" class="zahl"><b>${esc(centZuEuro(uew.reduce((a, o) => a + o.betragCent, 0)))}</b></td><td></td></tr></tbody></table></div>` : ''}
   ${faellig.length ? `<h2 style="margin-top:0">Fällig</h2><div class="list" style="margin-bottom:20px">${faellig.map(v => { const x = aktuell(v); return `<div class="hint"><div><b>${esc(name(pd(x.personId) || {}))}: Sammelrechnung</b><span>Serie abgeschlossen, Verordnung vom ${esc(datumText(x.datum))}</span></div><button class="btn sm acc" type="button" data-aktion="rechnungNeu" data-typ="sammel" data-id="${v.id}">Erstellen</button></div>`; }).join('')}</div>` : ''}
   <div class="chips" style="margin-bottom:14px">${filter.map(([k, l]) => `<button type="button" class="chip ${rFilter === k ? 'on' : ''}" data-rfilter="${k}">${l}</button>`).join('')}</div>
   ${rechnungsTabelle(liste, alle.length ? 'Keine Rechnung in dieser Auswahl.' : 'Noch keine Rechnung. Belege entstehen in der Akte: bei einer Behandlung „Zahlungsbestätigung“ oder „Kleinbetragsrechnung“, bei einer Verordnung „Sammelrechnung“.')}`;
@@ -1227,7 +1236,7 @@ function ausstellenUebersicht(r) {
   const z = (k, v) => (v ? `<tr><th>${k}</th><td>${v}</td></tr>` : '');
   const p = inh.person, v = inh.verordnung, ps = inh.positionen;
   const hb = ps.reduce((a, x) => a + (Number(x.hausbesuchCent) || 0), 0);
-  const zahlung = x => esc(zahlungKurz(x.zahlung));
+  const zahlung = x => esc(zahlungKurz(x.zahlung) + (bezahlt(x) ? '' : ', offen'));
   let reihen = z('Nummer', `<b>${esc(r.nummer)}</b>`);
   if (r.typ === 'sammel') {
     reihen += z('Patientin', p ? [esc(p.name), p.svnr && `SV-Nr. ${esc(p.svnr)}`, esc(p.kasse)].filter(Boolean).join(' · ') : '');
@@ -1299,6 +1308,12 @@ const RECHNUNG_AKTIONEN = {
 
 const euroFeld = c => (c == null ? '' : centZuEuro(c).replace(' €', '').replace(/\./g, ''));
 
+// Auswahl der Zahlung in Rechnungen: Überweisung gibt es offen oder eingegangen.
+const ZAHLUNG_WAHL = [['bankomat', 'Bankomat'], ['bar', 'bar'], ['ueberweisung', 'Überweisung, offen'], ['ueberweisung-ein', 'Überweisung, eingegangen']];
+const zahlungWahl = x => (zahlungArt(x.zahlung) === 'ueberweisung' ? (bezahlt(x) ? 'ueberweisung-ein' : 'ueberweisung') : zahlungArt(x.zahlung));
+const zahlungOptionen = x => ZAHLUNG_WAHL.map(([k, l]) => `<option value="${k}" ${zahlungWahl(x) === k ? 'selected' : ''}>${l}</option>`).join('');
+const zahlungAusWahl = w => (w === 'ueberweisung-ein' ? { zahlung: 'ueberweisung', eingegangen: true } : { zahlung: zahlungArt(String(w)), eingegangen: w !== 'ueberweisung' });
+
 // neu: der Satz ist noch nicht gespeichert und entsteht erst mit „Übernehmen“.
 function rechnungBearbeitenDialog(s, neu = false) {
   const r = aktuell(s);
@@ -1310,7 +1325,7 @@ function rechnungBearbeitenDialog(s, neu = false) {
     <label>Datum<input type="date" name="p_datum" value="${esc(x.datum)}" required></label>
     ${sammel ? '' : `<label class="lang">Leistung<input name="p_text" value="${esc(x.text)}" required></label>`}
     <label>Dauer (Min.)<input name="p_dauer" inputmode="numeric" value="${esc(x.dauer ?? '')}"></label>
-    <label>Zahlung<select name="p_zahlung"><option value="bankomat" ${x.zahlung !== 'bar' ? 'selected' : ''}>Bankomat</option><option value="bar" ${x.zahlung === 'bar' ? 'selected' : ''}>bar</option></select></label>
+    <label>Zahlung<select name="p_zahlung">${zahlungOptionen(x)}</select></label>
     ${sammel ? `<label>Beleg-Nr.<input name="p_beleg" value="${esc(x.beleg)}"></label>` : ''}
     <label>Betrag €<input name="p_betrag" inputmode="decimal" value="${esc(euroFeld(x.betragCent))}" required></label>
     <label>Hausbesuch €<input name="p_hausbesuch" inputmode="decimal" value="${esc(euroFeld(x.hausbesuchCent))}"></label>
@@ -1336,7 +1351,7 @@ function rechnungBearbeitenDialog(s, neu = false) {
       if (hb[i] && hausbesuchCent == null) throw new Error(`Position ${i + 1}: Der Hausbesuch ist keine gültige Zahl.`);
       const dz = dauer[i] ? Number(dauer[i]) : null;
       if (dauer[i] && !(Number.isInteger(dz) && dz > 0)) throw new Error(`Position ${i + 1}: Die Dauer muss eine ganze Zahl sein.`);
-      return { datum: d, text: sammel ? (v ? String(fd.get('v_leistung') || '') : '') : text[i], dauer: dz, zahlung: zahlung[i] === 'bar' ? 'bar' : 'bankomat', beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, vermerk: vermerk[i] };
+      return { datum: d, text: sammel ? (v ? String(fd.get('v_leistung') || '') : '') : text[i], dauer: dz, ...zahlungAusWahl(zahlung[i]), beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, vermerk: vermerk[i] };
     });
     if (!positionen.length) throw new Error('Mindestens eine Position.');
     const nm = String(fd.get('name') || '').trim();
@@ -1363,7 +1378,7 @@ function kleinFreiDialog() {
   <label>Leistung<input name="text" required list="leistungenOhne" value="${esc(LEISTUNGEN_OHNE_VERORDNUNG[0])}"></label>
   <label>Dauer (Min.)<input name="dauer" type="number" min="1" max="600" value="${esc(pr.dauerMin)}"></label>
   <label>Betrag €<input name="betrag" inputmode="decimal" required value="${esc(euroFeld(pr.preise.entspannung))}"></label>
-  <label>Zahlung<select name="zahlung"><option value="bankomat">Bankomat</option><option value="bar">bar</option></select></label>
+  <label>Zahlung<select name="zahlung">${zahlungOptionen({ zahlung: 'bankomat' })}</select></label>
   <label>Name (leer: ohne Namen)<input name="name"></label></div>
   <datalist id="leistungenOhne">${LEISTUNGEN_OHNE_VERORDNUNG.map(x => `<option value="${esc(x)}">`).join('')}</datalist>${dialogKnoepfe('Entwurf anlegen')}`, async f => {
     const fd = new FormData(f);
@@ -1374,7 +1389,7 @@ function kleinFreiDialog() {
     const datum = String(fd.get('datum'));
     await rechnungAnlegen({
       typ: 'klein', mitNamen: !!nm,
-      inhalt: { datum, praxis: praxisAuszug(pr), person: nm ? { name: nm, adresse: '', geburtsdatum: '', svnr: '', kasse: '' } : null, verordnung: null, behandlungNr: null, positionen: [{ datum, text: String(fd.get('text')).trim(), dauer, zahlung: fd.get('zahlung') === 'bar' ? 'bar' : 'bankomat', beleg: '', betragCent, hausbesuchCent: null, vermerk: '' }], steuerhinweis: steuerhinweis(pr, false) },
+      inhalt: { datum, praxis: praxisAuszug(pr), person: nm ? { name: nm, adresse: '', geburtsdatum: '', svnr: '', kasse: '' } : null, verordnung: null, behandlungNr: null, positionen: [{ datum, text: String(fd.get('text')).trim(), dauer, ...zahlungAusWahl(fd.get('zahlung')), beleg: '', betragCent, hausbesuchCent: null, vermerk: '' }], steuerhinweis: steuerhinweis(pr, false) },
     });
   });
 }
@@ -1920,6 +1935,11 @@ document.addEventListener('click', async e => {
     }
     else if (k === 'stammAendern') { stammEdit = true; akteInhaltNeu(); }
     else if (RECHNUNG_AKTIONEN[k]) await RECHNUNG_AKTIONEN[k](a);
+    else if (k === 'uewEingegangen') {
+      const b = nachId.get(a.dataset.id);
+      await speichern([neueFassung(b, { ...aktuell(b), uewEingegangen: true })]);
+      toast('Überweisung als eingegangen markiert.'); zeigen();
+    }
     else if (k === 'stammAbbrechen') {
       const sf = $('#stammForm');
       const sk = entwurfSchluessel('stamm', sf.dataset.pid);
