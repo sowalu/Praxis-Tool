@@ -14,7 +14,11 @@ import {
   faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, berichtigungEntwurf, papierHtml, zahlungKurz,
   KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug,
 } from './rechnung.js';
-import { verbindungPruefen, buchungenAbholen, termintypenAbholen, abgleichen, heuteZeitraum, CalFehler } from './calcom.js';
+import { verbindungPruefen, buchungenAbholen, termintypenAbholen, arbeitszeitenAbholen, abgleichen, abholZeitraum, CalFehler } from './calcom.js';
+import {
+  DAUER_VORGABE, WOCHENTAGE, WOCHENTAGE_KURZ, MONATE, plusTage, plusMonate, wochentag, montagVon, minuten, uhrzeit, kalenderwoche, monatsRaster,
+  arbeitszeiten, luecken, freiePlaetze, innerhalb, terminDauer, terminSpanne, ueberschneidungen, terminNummern,
+} from './kalender.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -23,7 +27,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 
 let D = [];
 const nachId = new Map();
-let meta = { letzteSicherung: null, letzteAenderung: null, dauerhaft: null, passwort: null, calSchluessel: null };
+let meta = { letzteSicherung: null, letzteAenderung: null, dauerhaft: null, passwort: null, calSchluessel: null, calArbeitszeiten: null };
 let cal = { zeit: null, fehler: null, laeuft: false };
 
 function indizieren() {
@@ -242,7 +246,7 @@ SEITEN.heute = () => {
     const vonCal = t.quelle === 'cal.com';
     const unter = [v ? verordnungsText(aktuell(v)) : t.leistung || (p && istKundin(p) ? 'Kundin' : ''), vonCal && t.dauerMin && !String(t.leistung || '').includes(`${t.dauerMin} Min`) ? `${t.dauerMin} Min.` : '', vonCal ? 'Cal.com' : ''].filter(Boolean).join(' · ');
     const anders = p && t.name && name(p).toLowerCase() !== t.name.toLowerCase() ? `<span class="m">gebucht als ${esc(t.name)}</span><br>` : '';
-    return `<div class="term"><span class="t">${esc(t.uhrzeit || '')}</span><a href="${ziel}" ${p ? '' : `data-aktion="terminPerson" data-id="${s.id}"`} style="color:inherit;text-decoration:none"><span class="n">${esc(p ? name(p) : t.name || 'ohne Namen')}</span><br>${anders}<span class="m">${esc(unter)}${p ? '' : ' · <b>noch keine Akte</b>'}</span>${t.notiz ? `<br><span class="m notiz">„${esc(t.notiz)}“</span>` : ''}</a><span class="row">${z ? zaehlerHtml(z) : ''}<button class="btn sm" type="button" data-aktion="terminPerson" data-id="${s.id}" title="Akte anlegen oder zuordnen">${p ? 'Zuordnung' : 'Akte …'}</button><button class="btn sm" type="button" data-aktion="terminAbsagen" data-id="${s.id}" title="Termin absagen">Absagen</button></span></div>`;
+    return `<div class="term"><span class="t">${esc(t.uhrzeit || '')}</span><a href="${ziel}" ${p ? '' : `data-aktion="terminPerson" data-id="${s.id}"`} style="color:inherit;text-decoration:none"><span class="n">${esc(p ? name(p) : t.name || 'ohne Namen')}</span><br>${anders}<span class="m">${esc(unter)}${p ? '' : ' · <b>noch keine Akte</b>'}</span>${t.notiz ? `<br><span class="m notiz">„${esc(t.notiz)}“</span>` : ''}${t.toolNotiz ? `<br><span class="m notiz"><b>Notiz:</b> ${esc(t.toolNotiz)}</span>` : ''}${p && p.notiz ? `<br><span class="m notiz"><b>Zur Person:</b> ${esc(p.notiz)}</span>` : ''}</a><span class="row">${z ? zaehlerHtml(z) : ''}<button class="btn sm" type="button" data-aktion="terminPerson" data-id="${s.id}" title="Akte anlegen oder zuordnen">${p ? 'Zuordnung' : 'Akte …'}</button><button class="btn sm" type="button" data-aktion="terminAbsagen" data-id="${s.id}" title="Termin absagen">Absagen</button></span></div>`;
   }).join('');
   const todo = [];
   if (sicherungNoetig()) todo.push(`<div class="hint bad"><div><b>Sicherung speichern</b><span>${meta.letzteSicherung ? 'Seit der letzten Sicherung hat sich etwas geändert.' : 'Es gibt noch keine Sicherung.'} <a href="#sicherung">Zur Sicherung</a></span></div></div>`);
@@ -268,26 +272,396 @@ function calZeile() {
   return `<div class="row" style="margin-bottom:8px"><span class="sample">${stand}</span><button class="btn sm" type="button" data-aktion="calAbholen"${cal.laeuft ? ' disabled' : ''}>Aktualisieren</button></div>${cal.fehler ? `<p class="fehler" style="margin-top:0">${esc(cal.fehler)}</p>` : ''}`;
 }
 
-// Holt die heutigen Termine aus Cal.com und speichert neue oder geänderte.
-async function calAbholen(meldung = false) {
+// Holt die Termine aus Cal.com (vier Wochen zurück und alles Kommende, mit alles=true ohne Grenze)
+// und die Arbeitszeiten. Neue oder geänderte Termine werden gespeichert.
+async function calAbholen(meldung = false, alles = false) {
   if (!meta.calSchluessel || cal.laeuft) return;
   cal.laeuft = true;
-  if (route().seite === 'heute') zeigen();
+  if (['heute', 'kalender'].includes(route().seite) && !$('#dlg').open) zeigen();
   try {
-    const { von, bis } = heuteZeitraum();
-    const [buchungen, typen] = await Promise.all([buchungenAbholen(meta.calSchluessel, von, bis), termintypenAbholen(meta.calSchluessel)]);
+    const { von, bis } = alles ? { von: null, bis: null } : abholZeitraum();
+    const [buchungen, typen, zeiten] = await Promise.all([
+      buchungenAbholen(meta.calSchluessel, von, bis), termintypenAbholen(meta.calSchluessel),
+      arbeitszeitenAbholen(meta.calSchluessel).catch(err => { console.error(err); return undefined; }),
+    ]);
+    if (zeiten !== undefined) { meta.calArbeitszeiten = zeiten; await metaSchreiben('calArbeitszeiten', zeiten); }
     const { aenderungen, bericht } = abgleichen(D, buchungen, typen);
     if (aenderungen.length) await speichern(aenderungen);
     cal.zeit = jetzt(); cal.fehler = null;
-    if (meldung || aenderungen.length) toast(aenderungen.length ? `Cal.com: ${bericht.neu} neu, ${bericht.geaendert} geändert, ${bericht.abgesagt} abgesagt.` : 'Cal.com: nichts Neues.');
+    if (meldung || aenderungen.length) toast(aenderungen.length ? `Cal.com: ${bericht.neu} neu, ${bericht.geaendert} geändert, ${bericht.abgesagt} abgesagt.` : `Cal.com: nichts Neues${alles ? ` (${buchungen.length} Buchungen geprüft)` : ''}.`);
   } catch (err) {
     cal.fehler = err instanceof CalFehler ? err.message : 'Die Termine aus Cal.com ließen sich nicht übernehmen.';
     if (!(err instanceof CalFehler)) console.error(err);
+    if (meldung) toast(cal.fehler, true);
   } finally {
     cal.laeuft = false;
-    if (route().seite === 'heute' && !$('#dlg').open) zeigen();
+    if (['heute', 'kalender', 'sicherung'].includes(route().seite) && !$('#dlg').open) zeigen();
   }
 }
+
+// ----- Kalender -----
+
+const kal = { sicht: 'woche', datum: null, sel: null, verschieben: null };
+const schmal = () => matchMedia('(max-width: 760px)').matches;
+const TYP_KLASSE = { heilmassage: 'hm', lymphdrainage: 'ld', entspannung: 'em', team: 'team' };
+const typKlasse = t => { const x = terminTyp(t.leistung); return x ? TYP_KLASSE[x.preis] : 'hand'; };
+const typKurz = t => { const x = terminTyp(t.leistung); return x ? x.name.replace(/, \d+ Min\.$/, '') : t.leistung || (t.quelle === 'cal.com' ? 'Cal.com' : 'nur im Tool'); };
+const terminName = t => (t.personId && pd(t.personId) ? name(pd(t.personId)) : t.name || 'ohne Namen');
+const istCal = t => t.quelle === 'cal.com';
+const kalTermine = iso => D.filter(s => s.art === 'termin' && aktuell(s).datum === iso && !aktuell(s).calVerschobenAuf)
+  .sort((a, b) => (aktuell(a).uhrzeit || '').localeCompare(aktuell(b).uhrzeit || ''));
+const kalZeiten = iso => arbeitszeiten(meta.calArbeitszeiten, iso);
+const abgesagteTermine = () => D.filter(s => s.art === 'termin' && aktuell(s).storniert && !aktuell(s).calVerschobenAuf);
+const datumKurz = iso => `${WOCHENTAGE_KURZ[wochentag(iso)]} ${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`;
+
+function kalTitel() {
+  const d = kal.datum;
+  if (kal.sicht === 'tag') return `${WOCHENTAGE[wochentag(d)]}, ${Number(d.slice(8, 10))}. ${MONATE[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+  if (kal.sicht === 'monat') return `${MONATE[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+  const m = montagVon(d), so = plusTage(m, 6);
+  return `KW ${kalenderwoche(m)} · ${Number(m.slice(8, 10))}. ${MONATE[Number(m.slice(5, 7)) - 1]} bis ${Number(so.slice(8, 10))}. ${MONATE[Number(so.slice(5, 7)) - 1]} ${so.slice(0, 4)}`;
+}
+
+SEITEN.kalender = () => {
+  if (!kal.datum) kal.datum = heuteISO();
+  const n = abgesagteTermine().filter(s => aktuell(s).datum >= plusTage(heuteISO(), -28)).length;
+  const verschiebenTipp = kal.verschieben && nachId.get(kal.verschieben) ? (t => `<div class="tipp">Klick auf die neue Zeit für ${esc(terminName(t))} (bisher ${esc(datumKurz(t.datum))} ${esc(t.uhrzeit)}). <button class="btn sm" type="button" data-aktion="kalVerschiebenAb">Abbrechen</button></div>`)(aktuell(nachId.get(kal.verschieben))) : '';
+  const ohneZeiten = meta.calSchluessel && !meta.calArbeitszeiten ? '<p class="sample" style="margin:0 0 8px">Deine Arbeitszeiten aus Cal.com sind noch nicht abgeholt.</p>' : '';
+  let flaeche;
+  if (kal.sicht === 'monat') flaeche = kalMonat();
+  else if (kal.sicht === 'tag') flaeche = kalRaster([kal.datum]);
+  else flaeche = kalRaster([0, 1, 2, 3, 4, 5, 6].map(i => plusTage(montagVon(kal.datum), i)));
+  const seite = kal.sicht === 'monat' || schmal() ? '' : `<aside class="kdet" id="kdet">${kalSeite()}</aside>`;
+  return `<div class="spread kkopf"><div><h1>Kalender</h1><p class="sub" style="margin:0">${esc(kalTitel())}</p></div>
+  <div class="row"><span class="seg">${[['tag', 'Tag'], ['woche', 'Woche'], ['monat', 'Monat']].map(([k, l]) => `<button type="button" data-ksicht="${k}" class="${kal.sicht === k ? 'on' : ''}">${l}</button>`).join('')}</span>
+  <span class="row" style="gap:6px"><button class="btn" type="button" data-kschritt="-1" aria-label="zurück">‹</button><button class="btn" type="button" data-kschritt="0">Heute</button><button class="btn" type="button" data-kschritt="1" aria-label="weiter">›</button></span>
+  <button class="btn" type="button" data-aktion="kalAbgesagt">Abgesagt (${n})</button><button class="btn pri" type="button" data-aktion="termin" data-d="${kal.datum < heuteISO() ? heuteISO() : kal.datum}">+ Termin</button></div></div>
+  ${calZeile()}${ohneZeiten}${verschiebenTipp}
+  <div class="kal ${seite ? '' : 'voll'}"><div>${flaeche}
+  <div class="kleg"><span style="--c:var(--arbeit)">Arbeitszeit laut Cal.com</span><span style="--c:var(--zu)">keine Arbeitszeit</span><span class="hm">Heilmassage</span><span class="ld">Lymphdrainage</span><span class="em">Entspannungsmassage</span><span class="team">Massage für's Team</span><span class="hand">andere, nur im Tool</span></div>
+  <p class="sample">Klick auf eine freie Stelle legt dort einen Termin an. Zahl im Termin: die wievielte Behandlung der Verordnung es wird. „letzte“: danach ist die Sammelrechnung fällig. Rot: mehr Termine, als die Verordnung hergibt. Ein schmaler gestreifter Rand ist ein abgesagter Termin, die Zeit ist wieder frei. Termine, die nur im Tool stehen, lassen sich mit gedrückter Maustaste verschieben.</p></div>${seite}</div>`;
+};
+
+function kalSeite() {
+  const s = kal.sel && nachId.get(kal.sel);
+  return s && s.art === 'termin' && aktuell(s).datum ? kalDetail(s) : kalTagInfo(kal.datum);
+}
+
+function kalFahne(t, nr) {
+  if (nr && nr.zuViele) return `<span class="fl bad">${nr.nr}/${nr.gesamt}</span>`;
+  if (nr && nr.letzte) return '<span class="fl">letzte</span>';
+  if (!t.personId) return '<span class="fl">Akte?</span>';
+  const v = laufendeVerordnung(D, t.personId);
+  if (v && aktuell(v).kasse === 'SVS' && !aktuell(v).bewilligtAm) return '<span class="fl bad">SVS</span>';
+  return '';
+}
+
+function kalRaster(tage) {
+  const klein = schmal() && tage.length > 1;
+  const H = schmal() ? (tage.length === 1 ? 52 : 40) : tage.length === 1 ? 60 : 46;
+  const nrn = terminNummern(D, heuteISO());
+  let von = 7 * 60, bis = 21 * 60;
+  for (const iso of tage) {
+    for (const [a, b] of kalZeiten(iso) || []) { von = Math.min(von, a); bis = Math.max(bis, b); }
+    for (const s of kalTermine(iso)) { const sp = terminSpanne(aktuell(s)); if (sp) { von = Math.min(von, sp[0]); bis = Math.max(bis, sp[1]); } }
+  }
+  von = Math.floor(von / 60) * 60; bis = Math.min(24 * 60, Math.ceil(bis / 60) * 60);
+  const y = m => (m - von) / 60 * H;
+  const h = heuteISO();
+  const jetztMin = new Date().getHours() * 60 + new Date().getMinutes();
+  let k = `<div class="raster ${klein ? 'klein' : ''}" style="--n:${tage.length};--h:${H}px" data-von="${von}"><div class="rkopf"><div></div>${tage.map(s => `<div class="${s === h ? 'heute' : ''}">${tage.length === 1 ? WOCHENTAGE[wochentag(s)] : WOCHENTAGE_KURZ[wochentag(s)]}<small>${Number(s.slice(8, 10))}.${klein ? '' : Number(s.slice(5, 7)) + '.'}${s === h && !klein ? ' · heute' : ''}</small></div>`).join('')}</div>`;
+  k += `<div class="rgrid" style="height:${y(bis)}px"><div class="zeit">`;
+  for (let m = von; m < bis; m += 60) k += `<div>${m / 60}${klein ? '' : ':00'}</div>`;
+  k += '</div>';
+  for (const s of tage) {
+    const zeiten = kalZeiten(s);
+    const grund = zeiten === null ? '' : zeiten.map(([a, b]) => `<div class="az" style="top:${y(a)}px;height:${y(b) - y(a)}px"></div>`).join('');
+    k += `<div class="ktag ${zeiten === null ? 'unbekannt' : ''}" data-ktag="${s}">${grund}<div class="lin"></div>${zeiten && !zeiten.length ? `<div class="zu-text">${klein ? 'frei' : 'keine Arbeitszeit'}</div>` : ''}${s === h && jetztMin >= von && jetztMin < bis ? `<div class="jetzt" style="top:${y(jetztMin)}px"></div>` : ''}`;
+    for (const sz of kalTermine(s)) {
+      const t = aktuell(sz);
+      const sp = terminSpanne(t);
+      if (!sp) continue;
+      const stil = `top:${y(sp[0])}px;height:${Math.max(18, (sp[1] - sp[0]) / 60 * H - 2)}px`;
+      if (t.storniert) { k += `<button type="button" class="ev weg ${typKlasse(t)}" data-tid="${sz.id}" style="${stil}" title="Abgesagt: ${esc(terminName(t))}, ${esc(t.uhrzeit)}" aria-label="Abgesagt: ${esc(terminName(t))}, ${esc(t.uhrzeit)}"></button>`; continue; }
+      const nr = nrn.get(sz.id);
+      const nm = terminName(t);
+      k += `<button type="button" class="ev ${typKlasse(t)} ${t.personId ? '' : 'ohne'} ${istCal(t) ? '' : 'zieh-bar'} ${kal.sel === sz.id ? 'on' : ''}" data-tid="${sz.id}" style="${stil}">${klein ? '' : kalFahne(t, nr)}<b>${esc(klein ? nm.split(/\s/)[0] : nm)}</b><span class="m"><b>${esc(t.uhrzeit)}</b> ${nr ? `${nr.nr}/${nr.gesamt} · ` : ''}${esc(t.personId ? typKurz(t) : 'keine Akte')}</span></button>`;
+    }
+    k += '</div>';
+  }
+  return k + '</div></div>';
+}
+
+function kalMonat() {
+  const tage = monatsRaster(kal.datum);
+  const mon = kal.datum.slice(0, 7);
+  const h = heuteISO();
+  const knapp = schmal();
+  const zellen = tage.map(s => {
+    const zeiten = kalZeiten(s);
+    const ts = kalTermine(s).filter(x => !aktuell(x).storniert);
+    const kl = `mt ${zeiten === null || zeiten.length ? 'arbeit' : ''} ${s.slice(0, 7) !== mon ? 'anders' : ''} ${s === h ? 'heute' : ''}`;
+    if (knapp) return `<button type="button" class="${kl}" data-mtag="${s}"><b>${Number(s.slice(8, 10))}</b><i>${'•'.repeat(Math.min(ts.length, 5))}</i></button>`;
+    const zt = zeiten ? zeiten.map(([a, b]) => `${a % 60 ? uhrzeit(a) : a / 60}–${b % 60 ? uhrzeit(b) : b / 60}`).join(', ') : '';
+    const belegt = ts.map(x => terminSpanne(aktuell(x))).filter(Boolean);
+    const frei = zeiten && s >= h ? freiePlaetze(luecken(zeiten, belegt)) : 0;
+    return `<button type="button" class="${kl}" data-mtag="${s}"><span class="nr"><span>${Number(s.slice(8, 10))}</span><small>${esc(zt)}</small></span>${ts.slice(0, 3).map(x => { const t = aktuell(x); return `<span class="me ${typKlasse(t)}">${esc(t.uhrzeit.replace(/^0/, ''))} ${esc(terminName(t))}</span>`; }).join('')}${ts.length > 3 ? `<span class="mehr">+${ts.length - 3} weitere</span>` : ''}${frei ? `<span class="frei">${frei} frei</span>` : ''}</button>`;
+  }).join('');
+  return `<div class="monat ${knapp ? 'knapp' : ''}">${WOCHENTAGE_KURZ.map(w => `<div class="wt">${w}</div>`).join('')}${zellen}</div>`;
+}
+
+function kalTagInfo(iso) {
+  const zeiten = kalZeiten(iso);
+  const belegt = kalTermine(iso).filter(x => !aktuell(x).storniert).map(x => terminSpanne(aktuell(x))).filter(Boolean);
+  const l = zeiten ? luecken(zeiten, belegt) : [];
+  return `<h2>${esc(datumKurz(iso))}</h2><p class="zeile">${zeiten === null ? 'Arbeitszeiten aus Cal.com noch nicht abgeholt' : zeiten.length ? 'Arbeitszeit laut Cal.com: ' + zeiten.map(([a, b]) => `${uhrzeit(a)}–${uhrzeit(b)}`).join(', ') : 'Keine Arbeitszeit laut Cal.com'}</p>
+  ${zeiten && zeiten.length ? `<h3>Freie Zeiten</h3>${l.length ? l.map(([a, b]) => `<div class="pl"><span>${uhrzeit(a)} bis ${uhrzeit(b)}</span><button class="btn sm" type="button" data-aktion="termin" data-d="${iso}" data-m="${a}">+ Termin</button></div>`).join('') : '<p class="sample">Keine freie Zeit mehr.</p>'}` : ''}
+  <p class="sample" style="margin-top:10px">Klick auf einen Termin zeigt seine Vorgeschichte.</p>`;
+}
+
+function kalDetail(s) {
+  const t = aktuell(s);
+  const p = t.personId ? pd(t.personId) : null;
+  const sp = terminSpanne(t);
+  const h = heuteISO();
+  let x = `<h2>${p ? `<a href="#akte/${t.personId}" style="color:inherit">${esc(name(p))}</a>` : esc(t.name || 'ohne Namen')}</h2><p class="zeile">${esc(datumKurz(t.datum))} · ${esc(t.uhrzeit || '')}${sp ? ' bis ' + uhrzeit(sp[1]) : ''} · ${esc(t.leistung || 'ohne Termintyp')} · ${istCal(t) ? 'Cal.com' : 'nur im Tool'}${t.storniert ? ' · <b>abgesagt</b>' : ''}</p>`;
+  if (p && t.name && name(p).toLowerCase() !== t.name.toLowerCase()) x += `<p class="sample" style="margin:-6px 0 8px">gebucht als ${esc(t.name)}</p>`;
+  if (!p) {
+    x += `<div class="hint"><div><b>Noch keine Akte</b><span>${esc([t.telefon, t.email].filter(Boolean).join(' · ') || 'Kein Kontakt angegeben')}</span></div></div>`;
+    if (t.notiz) x += `<h3>Notiz aus Cal.com</h3><p class="sample" style="margin:0">„${esc(t.notiz)}“</p>`;
+    x += `<div class="knoepfe"><button class="btn sm pri" type="button" data-aktion="terminPerson" data-id="${s.id}">Akte anlegen oder zuordnen</button>${t.storniert ? '' : `${istCal(t) ? '' : `<button class="btn sm" type="button" data-aktion="kalVerschieben" data-id="${s.id}">Verschieben</button>`}<button class="btn sm" type="button" data-aktion="terminAbsagen" data-id="${s.id}">Absagen</button>`}</div>`;
+    return x + kalNotizFeld(s);
+  }
+  x += `<div class="knoepfe" style="margin:0 0 10px"><a class="btn sm pri" href="#akte/${t.personId}">Akte öffnen</a>${t.datum <= h && !t.storniert ? `<a class="btn sm" href="#behandlung/${t.personId}">Behandlung</a>` : `<button class="btn sm" type="button" disabled title="Ab dem Termintag">Behandlung</button>`}<button class="btn sm" type="button" data-aktion="terminPerson" data-id="${s.id}">Zuordnung</button></div>`;
+  const nr = terminNummern(D, h).get(s.id);
+  const vSatz = nr ? nachId.get(nr.verordnungId) : laufendeVerordnung(D, t.personId);
+  if (nr) {
+    x += `<div class="row">${zaehlerHtml({ gemacht: nr.nr - 1, gesamt: nr.gesamt })}<span class="sample">Behandlung ${nr.nr} von ${nr.gesamt}</span></div>`;
+    if (nr.zuViele) x += `<div class="hint bad" style="margin-top:8px"><div><b>Behandlung ${nr.nr}, die Verordnung hat ${nr.gesamt}</b><span>Absagen, oder eine neue Verordnung eintragen.</span></div></div>`;
+    else if (nr.letzte) x += '<div class="hint" style="margin-top:8px"><div><b>Letzte Behandlung der Serie</b><span>Danach ist die Sammelrechnung fällig.</span></div></div>';
+  }
+  if (vSatz) {
+    const v = aktuell(vSatz);
+    if (v.kasse === 'SVS' && !v.bewilligtAm) x += '<div class="hint bad" style="margin-top:8px"><div><b>SVS-Bewilligung fehlt</b><span>Ohne Bewilligung erstattet die SVS nichts.</span></div></div>';
+    x += `<h3>Verordnung</h3><p class="sample" style="margin:0">${esc([v.kasse, v.aerztin, datumText(v.datum)].filter(Boolean).join(' · '))}<br>${esc(verordnungsText(v))}${v.diagnose ? ' · ' + esc(v.diagnose) : ''}</p>`;
+  }
+  const an = anamneseVon(t.personId);
+  const ga = an ? aktuell(an).gegenanzeigen || [] : [];
+  if (ga.length) x += `<h3>Aus der Erstanamnese</h3><p style="margin:0"><span class="pill warn">${esc(ga.join(', '))}</span></p>`;
+  x += `<h3>Notiz zur Person</h3>${p.notiz ? `<div class="notizp">${esc(p.notiz)}</div>` : '<p class="sample" style="margin:0">Keine. Lässt sich in den Stammdaten eintragen.</p>'}`;
+  const bs = behandlungenVon(t.personId).slice(0, 2);
+  if (bs.length) x += `<h3>Letzte Behandlungen</h3>${bs.map(b => `<div class="alt"><div class="zeit">${esc(datumText(aktuell(b).datum))}${aktuell(b).schmerz != null ? ` · Schmerz ${aktuell(b).schmerz}/10` : ''}</div><div class="doc">${bereinigeDoku(aktuell(b).doku) || '<span class="sample">Keine Doku.</span>'}</div></div>`).join('')}`;
+  if (t.notiz) x += `<h3>Notiz aus Cal.com</h3><p class="sample" style="margin:0">„${esc(t.notiz)}“</p>`;
+  x += kalNotizFeld(s);
+  if (t.storniert) x += `<p class="sample" style="margin-top:10px"><b>Abgesagt.</b> Die Zeit ist wieder frei. Der Termin steht in der Übersicht „Abgesagt“.</p>`;
+  else x += `<div class="knoepfe">${istCal(t) ? '' : `<button class="btn sm" type="button" data-aktion="kalVerschieben" data-id="${s.id}">Verschieben</button>`}<button class="btn sm" type="button" data-aktion="terminAbsagen" data-id="${s.id}">Absagen</button></div>${istCal(t) ? '<p class="sample">Verschieben geht bei Cal.com-Terminen noch in Cal.com. Beim nächsten Abholen übernimmt das Tool die neue Zeit.</p>' : ''}`;
+  return x;
+}
+
+const kalNotizFeld = s => `<h3>Notiz für diesen Termin</h3><textarea class="tnotiz" data-tnotiz="${s.id}" rows="3" placeholder="z. B. was du diesmal vorhast">${esc(aktuell(s).toolNotiz || '')}</textarea><p class="sample" style="margin:4px 0 0">Bleibt im Tool. Steht am Termintag auf „Heute“ und oben in der Behandlung, danach bei dieser Behandlung in der Akte.</p>`;
+
+// Termin-Notiz der Person an einem Tag (für Heute, Behandlung und Verlauf).
+const terminNotizAm = (pid, iso) => gueltig(D, 'termin').map(aktuell).filter(t => t.personId === pid && t.datum === iso && t.toolNotiz).map(t => t.toolNotiz).join(' · ');
+
+function kalZeigen() {
+  if (route().seite !== 'kalender') return;
+  const el = $('#inhalt');
+  const scroll = scrollY;
+  el.innerHTML = SEITEN.kalender();
+  scrollTo(0, scroll);
+}
+
+function kalDetailZeigen(id) {
+  kal.sel = id;
+  if (schmal()) {
+    const s = nachId.get(id);
+    dialog(`${kalDetail(s)}<div class="save"><button class="btn pri" value="abbrechen" formnovalidate>Schließen</button></div>`, () => true);
+    return;
+  }
+  kalZeigen();
+}
+
+function kalOrt(tag, clientY) {
+  const r = tag.closest('.raster');
+  const H = parseFloat(getComputedStyle(r).getPropertyValue('--h'));
+  const von = Number(r.dataset.von);
+  const m = von + Math.round((clientY - tag.getBoundingClientRect().top) / H * 4) * 15;
+  return Math.max(0, Math.min(24 * 60 - 15, m));
+}
+
+function kalVerschiebenFragen(s, datum, m) {
+  const t = aktuell(s);
+  const neu = uhrzeit(m);
+  if (t.datum === datum && t.uhrzeit === neu) { kalZeigen(); return; }
+  const sp = [m, m + terminDauer(t)];
+  const ueber = ueberschneidungen(D, datum, sp[0], sp[1], s.id);
+  const zeiten = kalZeiten(datum);
+  dialog(`<h2 style="margin-top:0">Termin verschieben?</h2><p>${esc(terminName(t))}<br>von ${esc(datumKurz(t.datum))} ${esc(t.uhrzeit)}<br>auf <b>${esc(datumKurz(datum))} ${neu}</b></p>
+  ${ueber.length ? `<div class="hint bad"><div><b>Überschneidet sich</b><span>mit ${ueber.map(x => esc(terminName(aktuell(x))) + ' um ' + esc(aktuell(x).uhrzeit)).join(', ')}</span></div></div>` : ''}
+  ${zeiten && !innerhalb(zeiten, sp[0], sp[1]) ? '<div class="hint"><div><b>Außerhalb deiner Arbeitszeit in Cal.com</b><span>Geht trotzdem.</span></div></div>' : ''}
+  ${dialogKnoepfe('Verschieben')}`, async () => {
+    await speichern([neueFassung(s, { ...t, datum, uhrzeit: neu })]);
+    kal.sel = s.id; kal.datum = datum;
+    toast('Termin verschoben.');
+    kalZeigen();
+  });
+  $('#dlg').addEventListener('close', () => kalZeigen(), { once: true });
+}
+
+// Termin nur im Tool anlegen. Person über die Suche wählen oder neu anlegen.
+function terminDialog(datum = heuteISO(), minute = null) {
+  const zustand = { personId: null, neu: false };
+  const startTyp = TERMINTYPEN[0].name;
+  const f = dialog(`<h2 style="margin-top:0">Termin eintragen</h2><div class="form">
+  <label>Datum<input name="datum" type="date" required value="${esc(datum)}"></label><label>Uhrzeit<input name="uhrzeit" type="time" step="300" required value="${minute != null ? uhrzeit(minute) : ''}"></label>
+  <label>Termintyp<select name="leistung">${TERMINTYPEN.map(x => `<option ${x.name === startTyp ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="">anderer, ohne Termintyp</option></select></label>
+  <label>Dauer<span class="row" style="gap:6px;flex-wrap:nowrap"><input name="dauer" type="number" min="5" max="600" required value="${DAUER_VORGABE}" style="flex:1"> Min.</span></label>
+  <div class="w" id="tPerson"></div>
+  <label class="w">Notiz für diesen Termin<textarea name="toolNotiz" rows="2" placeholder="bleibt im Tool"></textarea></label></div>
+  <div id="tWarn"></div>
+  <p class="sample">Der Termin steht nur im Tool. Cal.com erfährt nichts davon, die Zeit bleibt dort frei buchbar.</p>${dialogKnoepfe('Eintragen')}`, async f2 => {
+    const fd = new FormData(f2);
+    const t = { datum: String(fd.get('datum')), uhrzeit: String(fd.get('uhrzeit')), dauerMin: Number(fd.get('dauer')), leistung: String(fd.get('leistung') || ''), toolNotiz: String(fd.get('toolNotiz') || '').trim(), quelle: 'händisch', personId: null, name: '' };
+    if (!Number.isInteger(t.dauerMin) || t.dauerMin < 5 || t.dauerMin > 600) { toast('Die Dauer muss eine ganze Zahl in Minuten sein.', true); return false; }
+    const neue = [];
+    if (zustand.personId) t.personId = zustand.personId;
+    else if (zustand.neu) {
+      const p = { vorname: String(fd.get('vorname') || '').trim(), nachname: String(fd.get('nachname') || '').trim(), telefon: String(fd.get('telefon') || '').trim(), email: String(fd.get('email') || '').trim(), typ: fd.get('typ') === 'kundin' ? 'kundin' : 'patientin' };
+      if (!p.vorname && !p.nachname) { toast('Bitte einen Namen eintragen.', true); return false; }
+      if (fd.get('akte') === 'on') {
+        const doppelt = personen().find(s => { const x = aktuell(s); return name(x).toLowerCase() === name(p).toLowerCase(); });
+        if (doppelt && !confirm(`${name(p)} gibt es schon. Trotzdem eine zweite Akte anlegen?`)) return false;
+        const stamm = { vorname: p.vorname, nachname: p.nachname, geburtsdatum: '', svnr: '', kasse: p.typ === 'kundin' ? '' : 'ÖGK', telefon: p.telefon, email: p.email, adresse: '', notiz: '', typ: p.typ };
+        const ps = neuerDatensatz('person', stamm);
+        neue.push(ps);
+        t.personId = ps.id;
+      } else { t.name = name(p); t.telefon = p.telefon; t.email = p.email; }
+    } else { toast('Bitte eine Person wählen oder „+ Neue Person“.', true); return false; }
+    const ts = neuerDatensatz('termin', t);
+    await speichern([...neue, ts]);
+    toast(neue.length ? 'Akte angelegt und Termin eingetragen.' : 'Termin eingetragen.');
+    kal.sel = ts.id; kal.datum = t.datum;
+    zeigen();
+  });
+  const box = f.querySelector('#tPerson');
+  const typVorgabe = () => { const x = terminTyp(f.leistung.value); return x ? x.typ : 'kundin'; };
+  const personZeigen = () => {
+    if (zustand.personId) { box.innerHTML = `<span class="lbl">Person</span><div class="gewaehlt"><span>${esc(name(pd(zustand.personId)))}</span><button type="button" class="btn sm" data-tp="andere">ändern</button></div>`; return; }
+    if (zustand.neu) {
+      box.innerHTML = `<span class="lbl">Neue Person</span><div class="form"><label>Vorname<input name="vorname" value="${esc(zustand.vorname || '')}"></label><label>Nachname<input name="nachname" value="${esc(zustand.nachname || '')}"></label><label>Telefon<input name="telefon" type="tel"></label><label>E-Mail (freiwillig)<input name="email" type="email"></label>
+      <label>Art<select name="typ"><option value="patientin" ${typVorgabe() === 'patientin' ? 'selected' : ''}>Patientin (mit Verordnung)</option><option value="kundin" ${typVorgabe() === 'kundin' ? 'selected' : ''}>Kundin (ohne Verordnung)</option></select></label><label class="check" style="align-self:end"><input type="checkbox" name="akte" checked> gleich eine Akte anlegen</label></div><button type="button" class="btn sm" data-tp="andere" style="margin-top:6px">doch bestehende Person suchen</button>`;
+      return;
+    }
+    box.innerHTML = `<span class="lbl">Person</span><input class="sucher" id="tSuche" placeholder="Name eintippen …" autocomplete="off"><div class="treffer" id="tTreffer"></div>`;
+    trefferZeigen('');
+  };
+  const trefferZeigen = q => {
+    const qq = q.trim().toLowerCase();
+    const neu = `<button type="button" class="neu" data-tp="neu">+ Neue Person${q.trim() ? ` „${esc(q.trim())}“` : ''}</button>`;
+    const l = qq ? personen().filter(s => name(aktuell(s)).toLowerCase().includes(qq)).sort((a, b) => name(aktuell(a)).localeCompare(name(aktuell(b)), 'de')).slice(0, 6) : [];
+    const knoepfe = l.map(s => { const v = laufendeVerordnung(D, s.id); const z = v ? zaehler(D, v) : null; return `<button type="button" data-tp="wahl" data-p="${s.id}">${esc(name(aktuell(s)))}${z ? ` <small>· Verordnung, ${z.offen} offen</small>` : istKundin(aktuell(s)) ? ' <small>· Kundin</small>' : ''}</button>`; }).join('');
+    f.querySelector('#tTreffer').innerHTML = qq ? knoepfe + neu : neu;
+  };
+  const warnZeigen = () => {
+    const d = f.datum.value, m = minuten(f.uhrzeit.value), dauer = Number(f.dauer.value) || DAUER_VORGABE;
+    if (!d || m == null) { f.querySelector('#tWarn').innerHTML = ''; return; }
+    const ueber = ueberschneidungen(D, d, m, m + dauer);
+    const zeiten = kalZeiten(d);
+    f.querySelector('#tWarn').innerHTML = (ueber.length ? `<div class="hint bad" style="margin-top:12px"><div><b>Überschneidet sich</b><span>mit ${ueber.map(x => esc(terminName(aktuell(x))) + ' um ' + esc(aktuell(x).uhrzeit)).join(', ')}</span></div></div>` : '')
+      + (zeiten && !innerhalb(zeiten, m, m + dauer) ? '<div class="hint" style="margin-top:12px"><div><b>Außerhalb deiner Arbeitszeit in Cal.com</b><span>Eintragen geht trotzdem.</span></div></div>' : '');
+  };
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-tp]');
+    if (!b) return;
+    if (b.dataset.tp === 'wahl') { zustand.personId = b.dataset.p; zustand.neu = false; }
+    else if (b.dataset.tp === 'neu') { const q = (f.querySelector('#tSuche')?.value || '').trim().split(/\s+/); zustand.neu = true; zustand.vorname = q[0] || ''; zustand.nachname = q.slice(1).join(' '); }
+    else { zustand.personId = null; zustand.neu = false; }
+    personZeigen();
+    (box.querySelector('#tSuche') || box.querySelector('[name=vorname]'))?.focus();
+  });
+  box.addEventListener('input', e => { if (e.target.id === 'tSuche') trefferZeigen(e.target.value); });
+  for (const n of ['datum', 'uhrzeit', 'dauer']) f[n].addEventListener('input', warnZeigen);
+  f.leistung.addEventListener('change', () => { if (zustand.neu && f.typ) f.typ.value = typVorgabe(); });
+  personZeigen();
+  warnZeigen();
+  setTimeout(() => f.querySelector('#tSuche')?.focus(), 0);
+}
+
+function abgesagtDialog() {
+  const l = abgesagteTermine().sort((a, b) => (aktuell(b).datum + aktuell(b).uhrzeit).localeCompare(aktuell(a).datum + aktuell(a).uhrzeit)).slice(0, 300);
+  dialog(`<h2 style="margin-top:0">Abgesagte Termine</h2>${l.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Termin</th><th>Person</th><th>Termintyp</th><th>Abgesagt</th></tr></thead><tbody>${l.map(s => { const t = aktuell(s); return `<tr><td data-l="Termin">${esc(datumText(t.datum))} ${esc(t.uhrzeit || '')}</td><td data-l="Person">${t.personId && pd(t.personId) ? `<a href="#akte/${t.personId}">${esc(terminName(t))}</a>` : esc(terminName(t))}</td><td data-l="Termintyp">${esc(typKurz(t))}</td><td data-l="Abgesagt">${t.calAbgesagt ? 'in Cal.com' : 'im Tool'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="leer">Keine abgesagten Termine.</p>'}<div class="save"><button class="btn pri" value="abbrechen" formnovalidate>Schließen</button></div>`, () => true);
+}
+
+// Klicks im Kalender
+document.addEventListener('click', e => {
+  if (route().seite !== 'kalender' || nachZug) return;
+  const si = e.target.closest('[data-ksicht]');
+  if (si) { kal.sicht = si.dataset.ksicht; kalZeigen(); return; }
+  const sc = e.target.closest('[data-kschritt]');
+  if (sc) {
+    const n = Number(sc.dataset.kschritt);
+    kal.datum = !n ? heuteISO() : kal.sicht === 'tag' ? plusTage(kal.datum, n) : kal.sicht === 'woche' ? plusTage(kal.datum, 7 * n) : plusMonate(kal.datum, n);
+    kalZeigen(); return;
+  }
+  const mt = e.target.closest('[data-mtag]');
+  if (mt) { kal.datum = mt.dataset.mtag; kal.sicht = 'tag'; kal.sel = null; kalZeigen(); return; }
+  const ev = e.target.closest('[data-tid]');
+  if (ev) { kalDetailZeigen(ev.dataset.tid); return; }
+  const tag = e.target.closest('[data-ktag]');
+  if (tag) {
+    const m = kalOrt(tag, e.clientY);
+    if (kal.verschieben) { const s = nachId.get(kal.verschieben); kal.verschieben = null; if (s) kalVerschiebenFragen(s, tag.dataset.ktag, m); return; }
+    terminDialog(tag.dataset.ktag, m);
+  }
+});
+
+// Notiz für den Termin speichern, sobald das Feld verlassen wird.
+document.addEventListener('change', async e => {
+  const id = e.target.dataset?.tnotiz;
+  if (!id) return;
+  try {
+    const s = nachId.get(id);
+    const neu = e.target.value.trim();
+    if ((aktuell(s).toolNotiz || '') === neu) return;
+    await speichern([neueFassung(s, { ...aktuell(s), toolNotiz: neu })]);
+    toast('Notiz gespeichert.');
+  } catch (err) { zeigeFehler(err); }
+});
+
+// Termine, die nur im Tool stehen, mit gedrückter Maustaste verschieben.
+let zug = null, nachZug = false;
+document.addEventListener('pointerdown', e => {
+  const el = e.target.closest('.ev.zieh-bar');
+  if (!el || e.pointerType !== 'mouse' || e.button !== 0) return;
+  zug = { el, id: el.dataset.tid, x: e.clientX, y: e.clientY, an: false, dy: e.clientY - el.getBoundingClientRect().top, ziel: null };
+});
+document.addEventListener('pointermove', e => {
+  if (!zug) return;
+  if (!zug.an && Math.hypot(e.clientX - zug.x, e.clientY - zug.y) < 6) return;
+  zug.an = true;
+  zug.el.classList.add('zieht');
+  zug.el.style.pointerEvents = 'none';
+  const tag = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ktag]');
+  if (!tag) return;
+  const r = tag.closest('.raster');
+  const H = parseFloat(getComputedStyle(r).getPropertyValue('--h'));
+  const m = kalOrt(tag, e.clientY - zug.dy + 4);
+  if (zug.el.parentElement !== tag) tag.appendChild(zug.el);
+  zug.el.style.top = (m - Number(r.dataset.von)) / 60 * H + 'px';
+  zug.ziel = [tag.dataset.ktag, m];
+});
+document.addEventListener('pointerup', () => {
+  if (!zug) return;
+  const z = zug; zug = null;
+  if (!z.an) return;
+  nachZug = true; setTimeout(() => { nachZug = false; }, 0);
+  const s = nachId.get(z.id);
+  if (!z.ziel || !s) { kalZeigen(); return; }
+  kalVerschiebenFragen(s, z.ziel[0], z.ziel[1]);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && kal.verschieben && route().seite === 'kalender') { kal.verschieben = null; kalZeigen(); }
+});
 
 let filter = 'alle';
 let suche = '';
@@ -348,6 +722,7 @@ function verlaufHtml(pid) {
     return `<details class="beh" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
     <div class="bbody"><div><div class="doc">${bereinigeDoku(b.doku) || '<span class="sample">Keine Doku.</span>'}</div>
     ${b.vermerk ? `<p class="sample">Vermerk für die Rechnung: ${esc(b.vermerk)}</p>` : ''}
+    ${terminNotizAm(pid, b.datum) ? `<p class="sample">Notiz zum Termin: ${esc(terminNotizAm(pid, b.datum))}</p>` : ''}
     <div class="row" style="margin-top:10px">${b.storniert ? '' : `<a class="btn sm" href="#behandlung/${pid}/${s.id}" style="text-decoration:none">Ergänzen oder ändern</a>${belegKnopf(s)}`}${wurdeGeaendert(s) ? `<span class="sample">zuletzt geändert am ${zeitText(geaendertAm(s))}</span>` : ''}</div>
     </div>${vorschau(b.striche || [])}</div></details>`;
   }).join('')}</div>`;
@@ -409,10 +784,11 @@ function anamneseHtml(pid) {
   <div class="save"><button class="btn pri" type="submit">Anamnese speichern</button></div></form>`;
 }
 
-const STAMM = [['vorname', 'Vorname'], ['nachname', 'Nachname'], ['geburtsdatum', 'Geburtsdatum', 'date'], ['svnr', 'SV-Nummer'], ['kasse', 'Kasse', 'kasse'], ['telefon', 'Telefon', 'tel'], ['email', 'E-Mail', 'email'], ['adresse', 'Adresse']];
+const STAMM = [['vorname', 'Vorname'], ['nachname', 'Nachname'], ['geburtsdatum', 'Geburtsdatum', 'date'], ['svnr', 'SV-Nummer'], ['kasse', 'Kasse', 'kasse'], ['telefon', 'Telefon', 'tel'], ['email', 'E-Mail', 'email'], ['adresse', 'Adresse'], ['notiz', 'Notiz zur Person', 'notiz']];
 
 function stammFelder(p = {}) {
   return STAMM.map(([k, l, t]) => {
+    if (t === 'notiz') return `<label class="w">${l}<textarea name="notiz" rows="2" placeholder="gilt für alle Termine, z. B. kein Öl mit Duft">${esc(p.notiz || '')}</textarea></label>`;
     if (t === 'kasse') return `<label>${l}<select name="kasse"><option value="">keine</option>${KASSEN.map(x => `<option ${p.kasse === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
     return `<label>${l}<input name="${k}" type="${t || 'text'}" value="${esc(p[k] || '')}" ${k === 'vorname' || k === 'nachname' ? 'required' : ''} autocomplete="off"></label>`;
   }).join('') + `<label>Art<select name="typ"><option value="patientin" ${p.typ !== 'kundin' ? 'selected' : ''}>Patientin (mit Verordnung)</option><option value="kundin" ${p.typ === 'kundin' ? 'selected' : ''}>Kundin (ohne Verordnung)</option></select></label>`;
@@ -438,7 +814,8 @@ function stammHtml(pid) {
   const p = aktuell(s);
   const e = entwuerfe.get(entwurfSchluessel('stamm', pid));
   if (stammEdit || e) return `<form id="stammForm" class="card" data-pid="${esc(pid)}">${e ? entwurfHinweis(e) : ''}<div class="form">${stammFelder(e ? { ...p, ...e.werte } : p)}</div><div class="row" style="margin-top:12px"><button class="btn" type="button" data-aktion="stammAbbrechen">Abbrechen</button><button class="btn pri" type="submit">Stammdaten speichern</button></div></form>`;
-  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => k !== 'vorname' && k !== 'nachname').map(([k, l, t]) => `<div>${l}<b>${esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Art<b>${istKundin(p) ? 'Kundin' : 'Patientin'}</b></div></div>
+  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Art<b>${istKundin(p) ? 'Kundin' : 'Patientin'}</b></div></div>
+  <div class="facts" style="grid-template-columns:minmax(0,1fr)"><div>Notiz zur Person<b style="white-space:pre-wrap">${esc(p.notiz || '') || '<span class="sample">keine</span>'}</b></div></div>
   <div class="row" style="margin-top:12px"><button class="btn sm" type="button" data-aktion="stammAendern">Stammdaten ändern</button></div></div>`;
 }
 
@@ -494,6 +871,9 @@ SEITEN.behandlung = (pid, bid) => {
   const z = vSatz ? zaehler(D, vSatz) : null;
   const hinweise = [];
   if (entwurf) hinweise.push(entwurfHinweis(entwurf, ' Zählt erst dann zur Serie.'));
+  const tNotiz = terminNotizAm(pid, a ? a.datum : heuteISO());
+  if (tNotiz) hinweise.push(`<div class="hint"><div><b>Notiz für diesen Termin</b><span>${esc(tNotiz)}</span></div></div>`);
+  if (p.notiz) hinweise.push(`<div class="hint"><div><b>Notiz zur Person</b><span>${esc(p.notiz)}</span></div></div>`);
   if (a) hinweise.push(`<div class="hint ok"><div><b>Behandlung vom ${esc(datumText(a.datum))} ergänzen oder ändern</b><span>Beim Speichern ersetzt die neue Fassung die bisherige.</span></div></div>`);
   if (!a && z && z.naechsteIstLetzte) hinweise.push('<div class="hint"><div><b>Letzte Behandlung der Serie</b><span>Danach ist die Sammelrechnung fällig.</span></div></div>');
   if (!a && z && z.fertig) hinweise.push('<div class="hint bad"><div><b>Die Serie ist schon voll</b><span>Trag zuerst eine neue Verordnung ein, oder buche ohne Verordnung.</span></div></div>');
@@ -1043,8 +1423,8 @@ SEITEN.sicherung = () => {
   <div class="row"><button class="btn pri" type="button" data-aktion="sichern">Sicherung speichern</button><button class="btn" type="button" data-aktion="laden">Sicherung laden</button></div></div>
   <div class="card">${kartenTitel('Standardpasswort', 'infoPasswort')}<div class="infotext" id="infoPasswort" hidden><p>Mit dem Standardpasswort werden Sicherungen ohne Nachfrage verschlüsselt und beim Laden zuerst probiert. Es wird nur in diesem Browser gemerkt.</p><p>${dauer} Vergisst du das Passwort, lässt sich die Sicherung nicht mehr öffnen. Schreib es auf Papier.</p></div>
   <p class="ktext">${meta.passwort ? 'Ist gemerkt.' : 'Noch keines gemerkt. Dann fragt das Tool bei jeder Sicherung nach dem Passwort.'}</p><button class="btn" type="button" data-aktion="standardPasswort">${meta.passwort ? 'Ändern' : 'Festlegen'}</button></div>
-  <div class="card">${kartenTitel('Cal.com', 'infoCal')}<div class="infotext" id="infoCal" hidden><p>Mit dem API-Schlüssel holt das Tool deine heutigen Termine aus Cal.com auf die Seite „Heute“. Den Schlüssel legst du in Cal.com an: Einstellungen, Entwickler, API-Schlüssel. Cal.com zeigt ihn nur einmal, kopier ihn gleich hierher.</p><p>Der Schlüssel wird nur in diesem Browser gemerkt. Er kommt nicht in die Sicherung, und „Alles löschen“ lässt ihn stehen. Auf jedem Gerät trägst du deinen eigenen ein. Läuft er ab, meldet sich das Tool auf „Heute“.</p></div>
-  <p class="ktext">${meta.calSchluessel ? `Schlüssel ist eingetragen (endet auf …${esc(meta.calSchluessel.slice(-4))}).` : 'Noch kein Schlüssel eingetragen.'}</p><div class="row"><button class="btn" type="button" data-aktion="calSchluessel">${meta.calSchluessel ? 'Ändern' : 'Schlüssel eintragen'}</button>${meta.calSchluessel ? '<button class="btn" type="button" data-aktion="calPruefen">Verbindung prüfen</button><button class="btn" type="button" data-aktion="calEntfernen">Schlüssel entfernen</button>' : ''}</div></div>
+  <div class="card">${kartenTitel('Cal.com', 'infoCal')}<div class="infotext" id="infoCal" hidden><p>Mit dem API-Schlüssel holt das Tool deine Termine und Arbeitszeiten aus Cal.com, für „Heute“ und den Kalender: die letzten vier Wochen und alles Kommende. „Alles aus Cal.com holen“ holt einmal alle Termine, die es dort gibt, auch ältere. Das Tool liest nur, in Cal.com ändert es nichts. Den Schlüssel legst du in Cal.com an: Einstellungen, Entwickler, API-Schlüssel. Cal.com zeigt ihn nur einmal, kopier ihn gleich hierher.</p><p>Der Schlüssel wird nur in diesem Browser gemerkt. Er kommt nicht in die Sicherung, und „Alles löschen“ lässt ihn stehen. Auf jedem Gerät trägst du deinen eigenen ein. Läuft er ab, meldet sich das Tool auf „Heute“.</p></div>
+  <p class="ktext">${meta.calSchluessel ? `Schlüssel ist eingetragen (endet auf …${esc(meta.calSchluessel.slice(-4))}).` : 'Noch kein Schlüssel eingetragen.'}</p><div class="row"><button class="btn" type="button" data-aktion="calSchluessel">${meta.calSchluessel ? 'Ändern' : 'Schlüssel eintragen'}</button>${meta.calSchluessel ? '<button class="btn" type="button" data-aktion="calPruefen">Verbindung prüfen</button><button class="btn" type="button" data-aktion="calAlles">Alles aus Cal.com holen</button><button class="btn" type="button" data-aktion="calEntfernen">Schlüssel entfernen</button>' : ''}</div></div>
   <div class="card">${kartenTitel('Alles löschen', 'infoLoeschen')}<div class="infotext" id="infoLoeschen" hidden><p>Leert den Speicher dieses Browsers: alle Akten mit Verordnungen, Behandlungen und Fotos. Deine Sicherungsdateien bleiben, wo sie sind, und das Standardpasswort bleibt gemerkt. Mit „Sicherung laden“ kommt alles wieder zurück.</p></div>
   <p class="ktext">Löscht alle ${akten} in diesem Browser.</p><button class="btn bad" type="button" data-aktion="allesLoeschen"${n || D.length ? '' : ' disabled'}>Alles löschen …</button></div>
   </div>`;
@@ -1318,20 +1698,6 @@ function verordnungDialog(pid, vid) {
   f.querySelector('#zeilen').onclick = e => { if (e.target.closest('[data-weg]') && f.querySelectorAll('#zeilen .lrow').length > 1) e.target.closest('.lrow').remove(); };
 }
 
-function terminDialog() {
-  const ps = personen().map(s => ({ id: s.id, n: name(aktuell(s)) })).sort((a, b) => a.n.localeCompare(b.n, 'de'));
-  dialog(`<h2 style="margin-top:0">Termin eintragen</h2><div class="form"><label>Datum<input name="datum" type="date" required value="${heuteISO()}"></label><label>Uhrzeit<input name="uhrzeit" type="time" required></label>
-  <label class="w">Person<select name="personId"><option value="">neue Person (noch keine Akte)</option>${ps.map(p => `<option value="${p.id}">${esc(p.n)}</option>`).join('')}</select></label>
-  <label class="w">Name, falls noch keine Akte<input name="name"></label><label class="w">Leistung (frei)<input name="leistung" list="termintypen" placeholder="z. B. Heilmassage, 50 Min."></label></div><datalist id="termintypen">${TERMINTYPEN.map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>${dialogKnoepfe('Eintragen')}`, async f => {
-    const fd = new FormData(f);
-    const t = { datum: String(fd.get('datum')), uhrzeit: String(fd.get('uhrzeit')), personId: String(fd.get('personId') || '') || null, name: String(fd.get('name') || '').trim(), leistung: String(fd.get('leistung') || '').trim(), quelle: 'händisch' };
-    if (!t.personId && !t.name) { toast('Bitte eine Person wählen oder einen Namen eintragen.', true); return false; }
-    await speichern([neuerDatensatz('termin', t)]);
-    toast('Termin eingetragen.');
-    zeigen();
-  });
-}
-
 function terminZuordnenDialog(s) {
   const t = aktuell(s);
   const ps = personen().map(x => ({ id: x.id, n: name(aktuell(x)) })).sort((a, b) => a.n.localeCompare(b.n, 'de'));
@@ -1452,7 +1818,11 @@ document.addEventListener('click', async e => {
   try {
     if (k === 'neuePerson') personDialog();
     else if (k === 'verordnung') verordnungDialog(a.dataset.p, a.dataset.id);
-    else if (k === 'termin') terminDialog();
+    else if (k === 'termin') terminDialog(a.dataset.d || heuteISO(), a.dataset.m ? Number(a.dataset.m) : null);
+    else if (k === 'kalAbgesagt') abgesagtDialog();
+    else if (k === 'kalVerschieben') { kal.verschieben = a.dataset.id; if ($('#dlg').open) $('#dlg').close(); kalZeigen(); }
+    else if (k === 'kalVerschiebenAb') { kal.verschieben = null; kalZeigen(); }
+    else if (k === 'calAlles') await calAbholen(true, true);
     else if (k === 'sichern') sicherungSpeichern();
     else if (k === 'laden') ladenWarnen();
     else if (k === 'allesLoeschen') loeschenWarnen();
@@ -1559,7 +1929,7 @@ document.addEventListener('input', e => {
 addEventListener('hashchange', () => {
   if ($('#dlg').open) $('#dlg').close();
   zeigen();
-  if (route().seite === 'heute' && (!cal.zeit || Date.now() - new Date(cal.zeit).getTime() > 120000)) calAbholen();
+  if (['heute', 'kalender'].includes(route().seite) && (!cal.zeit || Date.now() - new Date(cal.zeit).getTime() > 120000)) calAbholen();
 });
 
 async function start() {
@@ -1570,6 +1940,7 @@ async function start() {
     meta.letzteAenderung = (await metaLesen('letzteAenderung')) || null;
     meta.passwort = (await metaLesen('sicherungsPasswort')) || null;
     meta.calSchluessel = (await metaLesen('calSchluessel')) || null;
+    meta.calArbeitszeiten = (await metaLesen('calArbeitszeiten')) || null;
     meta.dauerhaft = await dauerhaftAnfordern();
     for (const e of await entwuerfeLaden()) entwuerfe.set(e.schluessel, e);
   } catch (err) {
@@ -1580,7 +1951,7 @@ async function start() {
   for (const [k, e] of entwuerfe) if (!nachId.get(e.pid)) entwurfAblegen(k, null);
   fussZeigen();
   zeigen();
-  if (route().seite === 'heute') calAbholen();
+  calAbholen();
 }
 
 start();

@@ -27,7 +27,15 @@
 --blau:#2f6fde;    /* Schwellung */
 --lila:#8a4fd1;    /* Verspannung */
 --grau:#7a7f85;    /* Taubheit */
---gruen:#2f9e6b    /* Narbe */
+--gruen:#2f9e6b;   /* Narbe */
+/* Kalender */
+--typ-hm:light-dark(#0e4a56,#4fb3c4);   /* Heilmassage */
+--typ-ld:light-dark(#2f6fde,#7aa7ff);   /* Lymphdrainage */
+--typ-em:light-dark(#2f9e6b,#5fd3a1);   /* Entspannungsmassage */
+--typ-team:light-dark(#b25d00,#ffbf5c); /* Massage für's Team */
+--typ-hand:light-dark(#7a7f85,#9fa5ab); /* anderer Termin */
+--arbeit:light-dark(#ffffff,#121617);   /* Arbeitszeit laut Cal.com */
+--zu:light-dark(#e7ecec,#20282a)        /* keine Arbeitszeit */
 }
 /* ===== Ende Farben ===== */
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -256,3 +264,78 @@ dialog.breit{max-width:980px}
 .form h3{grid-column:1/-1;margin:14px 0 0;font-size:16px}
 .bar label.vermerk{flex:1 1 320px;flex-wrap:wrap}
 .bar label.vermerk input{flex:1 1 200px}
+
+/* Kalender */
+.kkopf{margin-bottom:10px;align-items:flex-end}
+.kal{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+.kal.voll{grid-template-columns:minmax(0,1fr)}
+@media(max-width:1100px){.kal{grid-template-columns:minmax(0,1fr)}}
+.kdet{background:var(--pane);border-radius:14px;padding:16px;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+@media(max-width:1100px){.kdet{position:static;max-height:none}}
+.kdet h2,#dlg .kd h2{margin:0 0 2px}
+.zeile{font-size:14px;color:var(--mute);margin:0 0 10px}
+.kdet h3,.dl h3{font-size:15px;margin:14px 0 6px}
+.knoepfe{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.knoepfe a.btn{text-decoration:none;display:inline-flex;align-items:center}
+.tnotiz{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);font-size:15px}
+.notizp{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:14px;border-left:3px solid var(--acc);white-space:pre-wrap}
+.pl{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tipp{font-size:14px;background:color-mix(in srgb,var(--acc) 25%,var(--bg));border-radius:10px;padding:8px 12px;margin-bottom:10px;font-weight:600;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.raster{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg)}
+.rkopf,.rgrid{display:grid;grid-template-columns:44px repeat(var(--n),minmax(0,1fr))}
+.rkopf div{padding:6px 4px;font-size:13px;font-weight:600;border-bottom:1px solid var(--line);text-align:center;line-height:1.25}
+.rkopf div small{display:block;color:var(--mute);font-weight:500}
+.rkopf .heute{background:color-mix(in srgb,var(--acc) 25%,transparent)}
+.rgrid{position:relative}
+.rgrid .zeit{font-size:12px;color:var(--mute);text-align:right;padding-right:5px}
+.rgrid .zeit div{height:var(--h);transform:translateY(-7px)}
+.ktag{position:relative;border-left:1px solid var(--line);background:var(--zu);cursor:copy}
+.ktag.unbekannt{background:var(--arbeit)}
+.ktag .az{position:absolute;left:0;right:0;background:var(--arbeit);pointer-events:none}
+.ktag .lin{position:absolute;inset:0;background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--h) - 1px),var(--line) calc(var(--h) - 1px) var(--h));pointer-events:none}
+.ktag .zu-text{position:absolute;top:40%;left:0;right:0;text-align:center;font-size:12px;color:var(--mute);pointer-events:none;padding:0 4px}
+.jetzt{position:absolute;left:0;right:0;border-top:2px solid var(--bad);z-index:2;pointer-events:none}
+.ev{position:absolute;left:3px;right:3px;border-radius:7px;padding:2px 6px;font-size:12.5px;line-height:1.25;overflow:hidden;cursor:pointer;background:color-mix(in srgb,var(--c) 18%,var(--bg));border:0;border-left:4px solid var(--c);color:var(--ink);text-align:left;z-index:1;min-height:0}
+.ev:hover,.ev.on{outline:2px solid var(--c)}
+.ev b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev .m{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.ev .m b{display:inline;color:var(--ink)}
+.ev .fl{position:absolute;right:3px;top:2px;font-size:10.5px;font-weight:700;background:var(--acc);color:var(--accink);border-radius:5px;padding:0 4px}
+.ev .fl.bad{background:var(--bad);color:var(--onside)}
+.ev.ohne{border-left-style:dashed}
+.ev.zieh-bar{cursor:grab}
+.ev.zieht{opacity:.75;z-index:5;cursor:grabbing;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.ev.weg{left:auto;right:2px;width:9px;padding:0;opacity:.75;background:repeating-linear-gradient(45deg,var(--c) 0 3px,transparent 3px 6px);border:0;border-radius:4px}
+.hm{--c:var(--typ-hm)}.ld{--c:var(--typ-ld)}.em{--c:var(--typ-em)}.team{--c:var(--typ-team)}.hand{--c:var(--typ-hand)}
+.kleg{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:10px}
+.kleg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:6px;border:1px solid var(--line)}
+.raster.klein .rkopf,.raster.klein .rgrid{grid-template-columns:28px repeat(var(--n),minmax(0,1fr))}
+.raster.klein .ev{font-size:10.5px;padding:1px 3px;border-left-width:3px}
+.raster.klein .ev .m{display:none}
+.raster.klein .rkopf div{font-size:12px;padding:4px 1px}
+.raster.klein .zeit{font-size:10px;padding-right:3px}
+.raster.klein .zu-text{font-size:10px}
+.monat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--zu)}
+.monat .wt{font-size:13px;font-weight:600;color:var(--mute);padding:6px 8px;border-bottom:1px solid var(--line);background:var(--bg)}
+.monat .mt{min-height:112px;border:0;border-top:1px solid var(--line);border-left:1px solid var(--line);padding:4px 6px;font-size:12.5px;cursor:pointer;text-align:left;background:var(--zu);color:var(--ink);display:flex;flex-direction:column;align-items:stretch;gap:1px;border-radius:0}
+.monat .mt:hover{outline:2px solid var(--side);outline-offset:-2px}
+.monat .mt.arbeit{background:var(--arbeit)}
+.monat .mt:nth-child(7n+1){border-left:0}
+.monat .nr{font-weight:700;display:flex;justify-content:space-between;gap:4px}
+.monat .nr small{font-weight:500;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.monat .mt.anders{opacity:.5}
+.monat .mt.heute .nr>span,.monat.knapp .mt.heute b{background:var(--acc);color:var(--accink);border-radius:6px;padding:0 5px}
+.monat .me{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--c);padding-left:4px}
+.monat .frei{margin-top:auto;color:var(--ok);font-weight:600;font-size:12px}
+.monat .mehr{color:var(--mute)}
+.monat.knapp .mt{min-height:52px;align-items:center;padding:4px 2px;font-size:14px}
+.monat.knapp .mt i{font-style:normal;font-size:10px;letter-spacing:1px;line-height:1}
+.gewaehlt{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--pane);border-radius:10px;padding:8px 10px;font-weight:600}
+.sucher{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);font-size:16px}
+.treffer{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.treffer button{text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px;font-size:15px;min-height:44px}
+.treffer button small{color:var(--mute)}
+.treffer button.neu{border-style:dashed;color:var(--side);font-weight:600}
+#tPerson .lbl{display:block;font-size:14px;color:var(--mute);font-weight:600;margin-bottom:4px}
+#tPerson .form{grid-template-columns:1fr 1fr}
+@media(max-width:760px){.kal{gap:10px}.kkopf .row{gap:6px}.kkopf .btn{padding:8px 10px}}
