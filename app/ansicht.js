@@ -609,11 +609,11 @@ function terminDialog(datum = heuteISO(), minute = null) {
   ${meta.calSchluessel ? '<div class="w"><span class="lbl">Wo eintragen</span><span class="seg" id="tWo"><button type="button" data-wo="cal">In Cal.com buchen</button><button type="button" data-wo="tool">nur im Tool</button></span></div>' : ''}
   <label>Datum<input name="datum" type="date" required value="${esc(datum)}"></label><label>Uhrzeit<input name="uhrzeit" type="time" step="300" required value="${minute != null ? uhrzeit(minute) : ''}"></label>
   <label>Termintyp<select name="leistung">${TERMINTYPEN.map(x => `<option ${x.name === startTyp ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="">anderer, ohne Termintyp</option></select></label>
-  <label id="tDauer">Dauer<span class="row" style="gap:6px;flex-wrap:nowrap"><input name="dauer" type="number" min="5" max="600" required value="${praxisDaten(D).terminMin}" style="flex:1"> Min.</span></label>
+  <label id="tDauer">Dauer<span class="row" style="gap:6px;flex-wrap:nowrap"><input name="dauer" type="number" min="5" max="600" required value="${praxisDaten(D).terminMin}" style="flex:1"> <span id="tDauerText" style="white-space:nowrap">Min.</span></span></label>
   <div class="w" id="tPerson"></div>
   <label class="w">Notiz für diesen Termin<textarea name="toolNotiz" rows="2" placeholder="bleibt im Tool"></textarea></label></div>
   <div id="tWarn"></div>
-  <p class="sample" id="tWoText"></p>${dialogKnoepfe('Eintragen')}`, async f2 => {
+  <p class="sample" id="tWoText" style="min-height:4.5em"></p>${dialogKnoepfe('Eintragen')}`, async f2 => {
     const fd = new FormData(f2);
     const t = { datum: String(fd.get('datum')), uhrzeit: String(fd.get('uhrzeit')), dauerMin: Number(fd.get('dauer')), leistung: String(fd.get('leistung') || ''), toolNotiz: String(fd.get('toolNotiz') || '').trim(), quelle: 'händisch', personId: null, name: '' };
     const inCal = zustand.wo === 'cal';
@@ -688,7 +688,8 @@ function terminDialog(datum = heuteISO(), minute = null) {
   const woZeigen = () => {
     const inCal = zustand.wo === 'cal';
     f.querySelectorAll('[data-wo]').forEach(b => b.classList.toggle('on', b.dataset.wo === zustand.wo));
-    f.querySelector('#tDauer').hidden = inCal;
+    f.dauer.disabled = inCal;
+    f.querySelector('#tDauerText').textContent = inCal ? 'kommt vom Termintyp' : 'Min.';
     f.querySelector('#tWoText').textContent = inCal ? 'Gebucht wird in Cal.com, die Dauer kommt vom Termintyp. An Cal.com gehen nur Name, Telefon, E-Mail (falls eingetragen), Termintyp und Zeit. Cal.com schickt der Person eine Bestätigung, wenn sie eine E-Mail-Adresse hat.' : 'Der Termin steht nur im Tool. Cal.com erfährt nichts davon, die Zeit bleibt dort frei buchbar.';
     f.querySelector('button[value=ok]').textContent = inCal ? 'In Cal.com buchen' : 'Eintragen';
   };
