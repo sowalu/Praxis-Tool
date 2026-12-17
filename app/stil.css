@@ -220,10 +220,12 @@ nav .offen{display:none}
 .paper .klein{font-size:13px}
 .paper .nrzeile{margin:2px 0 14px}
 .paper .ohnenr{font-weight:400;font-size:.8em;color:#666}
-.paper .kopf{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:flex-start}
 .paper .two{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:14px 0}
-.paper .stamp{border:1.5px solid var(--paperframe);padding:10px 12px;font-size:13px;line-height:1.4;margin:0 0 12px}
-.paper .kopf .stamp{margin:0}
+.paper .briefkopf{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;border-bottom:1.5px solid var(--paperframe);padding-bottom:8px;margin:0 0 18px;font-size:13px;line-height:1.45}
+.paper .briefkopf b{font-size:16px}
+.paper .briefkopf .r2{text-align:right}
+.paper.bon .briefkopf{flex-direction:column}
+.paper.bon .briefkopf .r2{text-align:left}
 .paper .fuer{margin:0 0 12px}
 .paper table td,.paper table th{border-color:var(--paperline);color:var(--paperink)}
 .paper .tot td{font-weight:700;border-bottom:0}
@@ -242,7 +244,7 @@ nav .offen{display:none}
 .paper .fuss{margin-top:20px;padding-top:8px;border-top:1px solid var(--paperline);font-size:12px}
 .paper.bon{max-width:380px;font-size:14px}
 .paper.bon .titel{font-size:18px}
-@media(max-width:600px){.paper table.kompakt{font-size:12px}.paper table.kompakt td,.paper table.kompakt th{padding:4px 3px}.paper .two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.paper table.kompakt{font-size:12px}.paper table.kompakt td,.paper table.kompakt th{padding:4px 3px}.paper .two{grid-template-columns:minmax(0,1fr)}.paper .briefkopf{flex-direction:column}.paper .briefkopf .r2{text-align:left}}
 @page{size:A4;margin:14mm}
 @media print{
 nav,.noprint,.offenleiste,.toast,dialog{display:none!important}
