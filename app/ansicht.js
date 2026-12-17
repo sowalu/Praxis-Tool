@@ -17,7 +17,7 @@ import {
 } from './rechnung.js';
 import { verbindungPruefen, buchungenAbholen, termintypenAbholen, arbeitszeitenAbholen, abgleichen, abholZeitraum, CalFehler } from './calcom.js';
 import {
-  DAUER_VORGABE, WOCHENTAGE, WOCHENTAGE_KURZ, MONATE, plusTage, plusMonate, wochentag, montagVon, minuten, uhrzeit, kalenderwoche, monatsRaster,
+  WOCHENTAGE, WOCHENTAGE_KURZ, MONATE, plusTage, plusMonate, wochentag, montagVon, minuten, uhrzeit, kalenderwoche, monatsRaster,
   arbeitszeiten, luecken, freiePlaetze, innerhalb, terminDauer, terminSpanne, ueberschneidungen, terminNummern,
 } from './kalender.js';
 
@@ -360,16 +360,23 @@ function kalFahne(t, nr) {
   return '';
 }
 
-function kalRaster(tage) {
-  const klein = schmal() && tage.length > 1;
-  const H = schmal() ? (tage.length === 1 ? 52 : 40) : tage.length === 1 ? 60 : 46;
-  const nrn = terminNummern(D, heuteISO());
-  let von = 7 * 60, bis = 21 * 60;
+// Stunden, die das Raster zeigt: eine Stunde vor der frühesten Arbeitszeit oder dem frühesten Termin
+// bis eine Stunde nach dem spätesten. Gibt es nichts davon, 8 bis 18 Uhr.
+function rasterSpanne(tage) {
+  let von = Infinity, bis = -Infinity;
   for (const iso of tage) {
     for (const [a, b] of kalZeiten(iso) || []) { von = Math.min(von, a); bis = Math.max(bis, b); }
     for (const s of kalTermine(iso)) { const sp = terminSpanne(aktuell(s)); if (sp) { von = Math.min(von, sp[0]); bis = Math.max(bis, sp[1]); } }
   }
-  von = Math.floor(von / 60) * 60; bis = Math.min(24 * 60, Math.ceil(bis / 60) * 60);
+  if (von === Infinity) return [8 * 60, 18 * 60];
+  return [Math.max(0, Math.floor((von - 60) / 60) * 60), Math.min(24 * 60, Math.ceil((bis + 60) / 60) * 60)];
+}
+
+function kalRaster(tage) {
+  const klein = schmal() && tage.length > 1;
+  const H = schmal() ? (tage.length === 1 ? 52 : 40) : tage.length === 1 ? 60 : 46;
+  const nrn = terminNummern(D, heuteISO());
+  const [von, bis] = rasterSpanne(tage);
   const y = m => (m - von) / 60 * H;
   const h = heuteISO();
   const jetztMin = new Date().getHours() * 60 + new Date().getMinutes();
@@ -408,7 +415,7 @@ function kalMonat() {
     if (knapp) return `<button type="button" class="${kl}" data-mtag="${s}"><b>${Number(s.slice(8, 10))}</b><i>${'•'.repeat(Math.min(ts.length, 5))}</i></button>`;
     const zt = zeiten ? zeiten.map(([a, b]) => `${a % 60 ? uhrzeit(a) : a / 60}–${b % 60 ? uhrzeit(b) : b / 60}`).join(', ') : '';
     const belegt = ts.map(x => terminSpanne(aktuell(x))).filter(Boolean);
-    const frei = zeiten && s >= h ? freiePlaetze(luecken(zeiten, belegt)) : 0;
+    const frei = zeiten && s >= h ? freiePlaetze(luecken(zeiten, belegt, praxisDaten(D).terminMin), praxisDaten(D).terminMin) : 0;
     return `<button type="button" class="${kl}" data-mtag="${s}"><span class="nr"><span>${Number(s.slice(8, 10))}</span><small>${esc(zt)}</small></span>${ts.slice(0, 3).map(x => { const t = aktuell(x); return `<span class="me ${typKlasse(t)}">${esc(t.uhrzeit.replace(/^0/, ''))} ${esc(terminName(t))}</span>`; }).join('')}${ts.length > 3 ? `<span class="mehr">+${ts.length - 3} weitere</span>` : ''}${frei ? `<span class="frei">${frei} frei</span>` : ''}</button>`;
   }).join('');
   return `<div class="monat ${knapp ? 'knapp' : ''}">${WOCHENTAGE_KURZ.map(w => `<div class="wt">${w}</div>`).join('')}${zellen}</div>`;
@@ -417,7 +424,7 @@ function kalMonat() {
 function kalTagInfo(iso) {
   const zeiten = kalZeiten(iso);
   const belegt = kalTermine(iso).filter(x => !aktuell(x).storniert).map(x => terminSpanne(aktuell(x))).filter(Boolean);
-  const l = zeiten ? luecken(zeiten, belegt) : [];
+  const l = zeiten ? luecken(zeiten, belegt, praxisDaten(D).terminMin) : [];
   return `<h2>${esc(datumKurz(iso))}</h2><p class="zeile">${zeiten === null ? 'Arbeitszeiten aus Cal.com noch nicht abgeholt' : zeiten.length ? 'Arbeitszeit laut Cal.com: ' + zeiten.map(([a, b]) => `${uhrzeit(a)}–${uhrzeit(b)}`).join(', ') : 'Keine Arbeitszeit laut Cal.com'}</p>
   ${zeiten && zeiten.length ? `<h3>Freie Zeiten</h3>${l.length ? l.map(([a, b]) => `<div class="pl"><span>${uhrzeit(a)} bis ${uhrzeit(b)}</span><button class="btn sm" type="button" data-aktion="termin" data-d="${iso}" data-m="${a}">+ Termin</button></div>`).join('') : '<p class="sample">Keine freie Zeit mehr.</p>'}` : ''}
   <p class="sample" style="margin-top:10px">Klick auf einen Termin zeigt seine Vorgeschichte.</p>`;
@@ -473,7 +480,19 @@ function kalZeigen() {
   const scroll = scrollY;
   el.innerHTML = SEITEN.kalender();
   scrollTo(0, scroll);
+  kalKopfMessen();
 }
+
+// Höhe der festen Leisten oben, damit die Wochentagszeile darunter stehen bleibt.
+// Am schmalen Bildschirm bleibt nur die Wochentagszeile stehen, die Knopfleiste scrollt mit.
+function kalKopfMessen() {
+  const k = $('.kkopf');
+  if (!k) return;
+  const oben = schmal() ? $('nav').getBoundingClientRect().height : 0;
+  document.documentElement.style.setProperty('--oben', oben + 'px');
+  document.documentElement.style.setProperty('--kkopf', (schmal() ? 0 : k.offsetHeight) + 'px');
+}
+addEventListener('resize', kalKopfMessen);
 
 function kalDetailZeigen(id) {
   kal.sel = id;
@@ -519,7 +538,7 @@ function terminDialog(datum = heuteISO(), minute = null) {
   const f = dialog(`<h2 style="margin-top:0">Termin eintragen</h2><div class="form">
   <label>Datum<input name="datum" type="date" required value="${esc(datum)}"></label><label>Uhrzeit<input name="uhrzeit" type="time" step="300" required value="${minute != null ? uhrzeit(minute) : ''}"></label>
   <label>Termintyp<select name="leistung">${TERMINTYPEN.map(x => `<option ${x.name === startTyp ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="">anderer, ohne Termintyp</option></select></label>
-  <label>Dauer<span class="row" style="gap:6px;flex-wrap:nowrap"><input name="dauer" type="number" min="5" max="600" required value="${DAUER_VORGABE}" style="flex:1"> Min.</span></label>
+  <label>Dauer<span class="row" style="gap:6px;flex-wrap:nowrap"><input name="dauer" type="number" min="5" max="600" required value="${praxisDaten(D).terminMin}" style="flex:1"> Min.</span></label>
   <div class="w" id="tPerson"></div>
   <label class="w">Notiz für diesen Termin<textarea name="toolNotiz" rows="2" placeholder="bleibt im Tool"></textarea></label></div>
   <div id="tWarn"></div>
@@ -566,7 +585,7 @@ function terminDialog(datum = heuteISO(), minute = null) {
     f.querySelector('#tTreffer').innerHTML = qq ? knoepfe + neu : neu;
   };
   const warnZeigen = () => {
-    const d = f.datum.value, m = minuten(f.uhrzeit.value), dauer = Number(f.dauer.value) || DAUER_VORGABE;
+    const d = f.datum.value, m = minuten(f.uhrzeit.value), dauer = Number(f.dauer.value) || praxisDaten(D).terminMin;
     if (!d || m == null) { f.querySelector('#tWarn').innerHTML = ''; return; }
     const ueber = ueberschneidungen(D, d, m, m + dauer);
     const zeiten = kalZeiten(d);
@@ -1339,8 +1358,11 @@ SEITEN.praxis = () => {
   <p class="sample" style="align-self:end">Leer lassen, dann zählt das Tool einfach weiter. Mit z. B. ${jahr}-050 schließt du an bisherige Nummern an.</p>
   <h3>Vorgaben für neue Behandlungen</h3>
   ${PREIS_FELDER.map(([k, l]) => `<label>${l} (€)<input name="preis_${k}" inputmode="decimal" value="${esc(euroFeld(pr.preise[k]))}"></label>`).join('')}
-  <label>Dauer (Min.)<input name="dauerMin" type="number" min="1" max="600" value="${esc(pr.dauerMin)}"></label>
+  <label>Behandlungsdauer (Min.)<input name="dauerMin" type="number" min="1" max="600" value="${esc(pr.dauerMin)}"></label>
   <label>Hausbesuch-Zuschlag (€)<input name="hausbesuch" inputmode="decimal" value="${esc(euroFeld(pr.hausbesuchCent))}"></label>
+  <h3>Kalender</h3>
+  <label>Termindauer (Min.)<input name="terminMin" type="number" min="5" max="600" value="${esc(pr.terminMin)}"></label>
+  <p class="sample" style="align-self:end">Vorgabe für neue Termine im Kalender, samt Puffer. Die freien Plätze werden damit gezählt. Auf Rechnungen steht die Behandlungsdauer.</p>
   </div>
   <p class="sample">Die Kassen-Tarife änderst du im Reiter <a href="#kassen">Kassen-Info</a>.</p>
   <div class="save"><button class="btn pri" type="submit">Speichern</button></div></form>`;
@@ -1363,6 +1385,9 @@ async function praxisSpeichern(f) {
   const dauer = Number(fd.get('dauerMin'));
   if (!Number.isInteger(dauer) || dauer < 1) throw new Error('Die Dauer muss eine ganze Zahl in Minuten sein.');
   daten.dauerMin = dauer;
+  const terminMin = Number(fd.get('terminMin'));
+  if (!Number.isInteger(terminMin) || terminMin < 5 || terminMin > 600) throw new Error('Die Termindauer muss eine ganze Zahl in Minuten sein (5 bis 600).');
+  daten.terminMin = terminMin;
   const hb = euroZuCent(fd.get('hausbesuch'));
   if (hb == null) throw new Error('Der Hausbesuch-Zuschlag ist keine gültige Zahl.');
   daten.hausbesuchCent = hb;
@@ -1793,6 +1818,7 @@ function zeigen(ausser = null) {
     else if (r.seite === 'rechnung') el.innerHTML = SEITEN.rechnung(r.a);
     else el.innerHTML = (SEITEN[r.seite] || SEITEN.heute)();
     if (r.seite === 'personen') filterAnwenden();
+    if (r.seite === 'kalender') kalKopfMessen();
   } catch (err) {
     el.innerHTML = '<h1>Fehler</h1><p class="fehler">Diese Seite ließ sich nicht anzeigen.</p>';
     zeigeFehler(err);

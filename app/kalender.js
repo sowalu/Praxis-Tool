@@ -3,7 +3,7 @@
 
 import { aktuell, gueltig, laufendeVerordnung, zaehler } from './daten.js';
 
-export const DAUER_VORGABE = 50;
+export const DAUER_VORGABE = 60;
 export const WOCHENTAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 export const WOCHENTAGE_KURZ = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 export const MONATE = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -74,8 +74,8 @@ export function luecken(zeiten, belegt, dauer = DAUER_VORGABE) {
   return g.filter(([a, e]) => e - a >= dauer);
 }
 
-// Wie viele Termine (dauer plus 10 Minuten Pause) in die Lücken passen.
-export const freiePlaetze = (lueckenListe, dauer = DAUER_VORGABE) => lueckenListe.reduce((n, [a, e]) => n + Math.floor((e - a + 10) / (dauer + 10)), 0);
+// Wie viele Termine in die Lücken passen. Der Puffer steckt in der Termindauer.
+export const freiePlaetze = (lueckenListe, dauer = DAUER_VORGABE) => lueckenListe.reduce((n, [a, e]) => n + Math.floor((e - a) / dauer), 0);
 
 export const innerhalb = (zeiten, von, bis) => (zeiten || []).some(([a, e]) => von >= a && bis <= e);
 

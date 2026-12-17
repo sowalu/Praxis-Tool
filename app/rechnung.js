@@ -8,6 +8,7 @@
 // Behandlungen gebildet. Bearbeiten oder Ausstellen halten den Inhalt fest. Ausgestellte Rechnungen
 // ändern sich nicht mehr; eine Korrektur ist eine neue Rechnung mit Verweis auf die alte.
 
+import { DAUER_VORGABE } from './kalender.js';
 import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, centZuEuro, textSicher as esc, STANDARDPREISE } from './daten.js';
 
 export const TYPEN = {
@@ -35,6 +36,7 @@ export const PRAXIS_VORGABE = {
   steuerOhneVerordnung: 'Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.',
   nummerAb: '',
   dauerMin: 50,
+  terminMin: DAUER_VORGABE,
   hausbesuchCent: 500,
   preise: STANDARDPREISE,
   tarife: null,

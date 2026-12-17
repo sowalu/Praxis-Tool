@@ -268,11 +268,11 @@ dialog.breit{max-width:980px}
 .bar label.vermerk input{flex:1 1 200px}
 
 /* Kalender */
-.kkopf{margin-bottom:10px;align-items:flex-end}
+.kkopf{margin:0 0 10px;align-items:flex-end;position:sticky;top:var(--oben,0px);z-index:4;background:var(--bg);padding:10px 0;margin-top:-10px}
 .kal{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
 .kal.voll{grid-template-columns:minmax(0,1fr)}
 @media(max-width:1100px){.kal{grid-template-columns:minmax(0,1fr)}}
-.kdet{background:var(--pane);border-radius:14px;padding:16px;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+.kdet{background:var(--pane);border-radius:14px;padding:16px;position:sticky;top:calc(var(--kkopf,0px) + 8px);max-height:calc(100vh - var(--kkopf,0px) - 24px);overflow:auto}
 @media(max-width:1100px){.kdet{position:static;max-height:none}}
 .kdet h2,#dlg .kd h2{margin:0 0 2px}
 .zeile{font-size:14px;color:var(--mute);margin:0 0 10px}
@@ -283,7 +283,8 @@ dialog.breit{max-width:980px}
 .notizp{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:14px;border-left:3px solid var(--acc);white-space:pre-wrap}
 .pl{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
 .tipp{font-size:14px;background:color-mix(in srgb,var(--acc) 25%,var(--bg));border-radius:10px;padding:8px 12px;margin-bottom:10px;font-weight:600;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.raster{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg)}
+.raster{border:1px solid var(--line);border-radius:14px;overflow:clip;background:var(--bg)}
+.rkopf{position:sticky;top:calc(var(--oben,0px) + var(--kkopf,0px));z-index:3;background:var(--bg)}
 .rkopf,.rgrid{display:grid;grid-template-columns:44px repeat(var(--n),minmax(0,1fr))}
 .rkopf div{padding:6px 4px;font-size:13px;font-weight:600;border-bottom:1px solid var(--line);text-align:center;line-height:1.25}
 .rkopf div small{display:block;color:var(--mute);font-weight:500}
@@ -340,7 +341,7 @@ dialog.breit{max-width:980px}
 .treffer button.neu{border-style:dashed;color:var(--side);font-weight:600}
 #tPerson .lbl{display:block;font-size:14px;color:var(--mute);font-weight:600;margin-bottom:4px}
 #tPerson .form{grid-template-columns:1fr 1fr}
-@media(max-width:760px){.kal{gap:10px}.kkopf .row{gap:6px}.kkopf .btn{padding:8px 10px}}
+@media(max-width:760px){.kal{gap:10px}.kkopf .row{gap:6px}.kkopf .btn{padding:8px 10px}.kkopf{position:static;padding:0;margin-top:0}}
 .hint.grenze>div{flex:1}
 .hint.grenze .balken{display:block;height:6px;border-radius:3px;background:var(--pane);margin-top:8px;overflow:hidden}
 .hint.grenze .balken i{display:block;height:100%;background:var(--acc)}
