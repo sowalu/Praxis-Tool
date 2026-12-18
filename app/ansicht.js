@@ -53,7 +53,7 @@ async function speichern(saetze) {
 }
 
 // ---------- Entwürfe ----------
-// Angefangene Eingaben (Behandlung, Stammdaten, Erstanamnese, neue Akte) werden laufend im Browser abgelegt,
+// Angefangene Eingaben (Behandlung, Stammdaten, Erstanamnese und alle Eingabefenster) werden laufend im Browser abgelegt,
 // damit ein Seitenwechsel nichts verliert. Erst „Speichern“ macht daraus einen Eintrag.
 // Ein Entwurf entsteht nur, wenn sich die Eingaben vom gespeicherten Stand unterscheiden.
 
@@ -62,8 +62,8 @@ const ENTWURF_TITEL = { behandlung: 'Behandlung', stamm: 'Stammdaten', anamnese:
 const entwurfSchluessel = (art, pid, bid) => [art, pid, bid].filter(Boolean).join('/');
 let entwurfKette = Promise.resolve();
 let entwurfUhr;
-// Das offene Fenster „Neue Akte“, falls eins offen ist: { schluessel, festhalten }.
-let neueAkte = null;
+// Festhalte-Funktionen der offenen Fenster und Seitenformulare mit Entwurf (siehe entwurfEinrichten).
+const aktiveEntwuerfe = new Set();
 
 function entwurfAblegen(schluessel, entwurf) {
   const alt = entwuerfe.get(schluessel);
@@ -78,7 +78,7 @@ function entwurfAblegen(schluessel, entwurf) {
 // wenn nichts mehr vom gespeicherten Stand abweicht). „ausser“ wird übersprungen.
 function entwuerfeFesthalten(ausser = null) {
   clearTimeout(entwurfUhr);
-  if (neueAkte && neueAkte.schluessel !== ausser) neueAkte.festhalten();
+  for (const fest of [...aktiveEntwuerfe]) fest(ausser);
   const ablegen = (k, art, pid, bid, werte, grund) => {
     if (k === ausser) return;
     entwurfAblegen(k, JSON.stringify(werte.vergleich) === JSON.stringify(grund) ? null : { schluessel: k, art, pid, bid: bid || null, werte: werte.roh, zeit: jetzt() });
@@ -102,10 +102,84 @@ function entwuerfeFesthalten(ausser = null) {
 
 const entwurfBald = () => { clearTimeout(entwurfUhr); entwurfUhr = setTimeout(() => entwuerfeFesthalten(), 400); };
 for (const ev of ['input', 'change', 'click', 'pointerup']) {
-  document.addEventListener(ev, e => { if (e.target.closest?.('#behForm, #stammForm, #anamneseForm, #personForm')) entwurfBald(); });
+  document.addEventListener(ev, e => { if (e.target.closest?.('#behForm, #stammForm, #anamneseForm, form[data-entwurf]')) entwurfBald(); });
 }
 addEventListener('pagehide', () => entwuerfeFesthalten());
 document.addEventListener('visibilitychange', () => { if (document.hidden) entwuerfeFesthalten(); });
+
+// Formularfelder als Liste [Name, Wert] in der Reihenfolge der Seite. Dateien und Passwörter nie.
+const entwurfFeld = x => x.name && x.type !== 'file' && x.type !== 'password' && x.type !== 'submit' && x.type !== 'button';
+const formWerte = f => [...f.elements].filter(entwurfFeld).map(x => [x.name, x.type === 'checkbox' || x.type === 'radio' ? x.checked : x.value]);
+
+function formSetzen(f, werte) {
+  const nachName = new Map();
+  for (const [n, w] of werte) { if (!nachName.has(n)) nachName.set(n, []); nachName.get(n).push(w); }
+  for (const [n, liste] of nachName) {
+    [...f.elements].filter(x => entwurfFeld(x) && x.name === n).forEach((x, i) => {
+      if (i >= liste.length) return;
+      if (x.type === 'checkbox' || x.type === 'radio') x.checked = !!liste[i]; else x.value = liste[i];
+      x.dispatchEvent(new Event('input', { bubbles: true }));
+      x.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+}
+
+// Gibt einem Formular (Fenster oder Seite) einen Entwurf. Zuerst wird der Ausgangsstand gemerkt,
+// dann ein vorhandener Entwurf eingesetzt. Abgelegt wird nur, was vom Ausgangsstand abweicht.
+// daten: was zum Wiederöffnen nötig ist; anzeige(f): Zeilen für die Liste links;
+// zustand: { holen, setzen } für Auswahlen, die in keinem Feld stehen;
+// vorbereiten(werte): z. B. Zeilen anlegen, bevor die Werte eingesetzt werden.
+function entwurfEinrichten(f, { schluessel, art, daten = {}, anzeige, zustand = null, vorbereiten = null, imFenster = true }) {
+  const e = entwuerfe.get(schluessel);
+  const stand = () => ({ felder: formWerte(f), zustand: zustand ? zustand.holen() : null, foto: f._foto || null });
+  const grund = JSON.stringify(stand());
+  if (e) {
+    const w = e.werte.felder ? e.werte : { felder: Object.entries(e.werte), zustand: null, foto: null };
+    vorbereiten?.(w);
+    if (zustand && w.zustand) zustand.setzen(w.zustand);
+    formSetzen(f, w.felder);
+    if (w.foto) { f._foto = w.foto; fotoAnzeigen(f); }
+    let kopf = imFenster ? f.querySelector('h2') : f.querySelector('.spread');
+    if (kopf && kopf.nextElementSibling?.matches('p.sample')) kopf = kopf.nextElementSibling;
+    if (kopf) kopf.insertAdjacentHTML('afterend', entwurfHinweis(e)); else f.insertAdjacentHTML('afterbegin', entwurfHinweis(e));
+  }
+  let erledigt = false;
+  const geaendert = () => JSON.stringify(stand()) !== grund;
+  const festhalten = (ausser = null) => {
+    if (!f.isConnected) { aktiveEntwuerfe.delete(festhalten); return; }
+    if (erledigt || schluessel === ausser) return;
+    entwurfAblegen(schluessel, geaendert() ? { schluessel, art, pid: daten.pid || null, bid: null, daten, anzeige: anzeige(f), werte: stand(), zeit: jetzt() } : null);
+  };
+  const fertig = () => { erledigt = true; aktiveEntwuerfe.delete(festhalten); entwurfAblegen(schluessel, null); };
+  f.dataset.entwurf = schluessel;
+  f._entwurf = { geaendert, fertig, festhalten };
+  aktiveEntwuerfe.add(festhalten);
+  if (imFenster) $('#dlg').addEventListener('close', () => { festhalten(); aktiveEntwuerfe.delete(festhalten); }, { once: true });
+  return f._entwurf;
+}
+
+// Öffnet ein Fenster aus seinem Entwurf wieder.
+const FENSTER_OEFFNEN = {
+  neueAkte: e => personDialog(e.daten?.vorgabe || e.vorgabe || {}, e.daten?.terminId || e.terminId || null, e.schluessel),
+  verordnung: e => (pd(e.daten.pid) ? verordnungDialog(e.daten.pid, e.daten.vid, e.schluessel) : false),
+  termin: e => terminDialog(e.daten.datum, e.daten.minute, e.schluessel),
+  rechnung: e => {
+    const alt = e.daten.altId ? nachId.get(e.daten.altId) : null;
+    const satz = alt ? rechnungSatz(berichtigungEntwurf(alt.id, aktuell(alt))) : nachId.get(e.daten.rid);
+    if (!satz || (!alt && aktuell(satz).status !== 'entwurf')) return false;
+    rechnungBearbeitenDialog(satz, !!alt, e.schluessel);
+  },
+  kleinFrei: e => kleinFreiDialog(e.schluessel),
+  tarife: e => tarifeDialog(e.schluessel),
+};
+
+// Zeigt ein gemerktes Foto im Fotofeld, bis ein anderes gewählt wird.
+function fotoAnzeigen(f) {
+  const n = f.querySelector('.fotoname');
+  if (n && f._foto) n.innerHTML = `<img class="fotomini" src="${f._foto}" alt=""> Foto aus dem angefangenen Eintrag`;
+}
+// Das gewählte Foto, verkleinert; sonst das aus dem Entwurf.
+const gewaehltesBild = async f => (await fotoVerkleinern(gewaehltesFoto(f))) || f._foto || null;
 
 // Doku in eine Form bringen, die sich mit dem Inhalt des Eingabefelds vergleichen lässt.
 function dokuNormal(html) {
@@ -125,13 +199,18 @@ function zeitKurz(iso) {
 const fotoWahl = () => `<span class="fotowahl"><label class="btn datei kamera"><input name="fotoKamera" type="file" accept="image/*" capture="environment" data-foto>Foto aufnehmen</label><label class="btn datei"><input name="foto" type="file" accept="image/*" data-foto>Datei wählen</label><span class="sample fotoname">Noch keins gewählt</span></span>`;
 const gewaehltesFoto = f => (f.fotoKamera && f.fotoKamera.files[0]) || (f.foto && f.foto.files[0]) || null;
 
-const entwurfHinweis = (e, zusatz = '') => `<div class="hint entwurf"><div><b>Noch nicht gespeichert</b><span>Angefangen, zuletzt geändert ${esc(zeitKurz(e.zeit))}. Gilt erst nach dem Speichern.${zusatz}</span></div><button type="button" class="btn sm" data-aktion="entwurfVerwerfen" data-k="${esc(e.schluessel)}">Entwurf verwerfen</button></div>`;
+const entwurfHinweis = (e, zusatz = '') => `<div class="hint entwurf"><div><b>Noch nicht gespeichert</b><span>Angefangen, zuletzt geändert ${esc(zeitKurz(e.zeit))}. Gilt erst nach dem Speichern.${zusatz}</span></div><button type="button" class="btn sm" data-aktion="entwurfVerwerfen" data-k="${esc(e.schluessel)}">Verwerfen</button></div>`;
 
 function offenZeigen() {
-  const liste = [...entwuerfe.values()].filter(e => e.art === 'neueAkte' || pd(e.pid)).sort((a, b) => b.zeit.localeCompare(a.zeit));
+  const anzeige = e => e.anzeige || (e.art === 'neueAkte' ? { titel: name(e.werte), unter: ENTWURF_TITEL.neueAkte } : null);
+  const liste = [...entwuerfe.values()].filter(e => anzeige(e) || pd(e.pid)).sort((a, b) => b.zeit.localeCompare(a.zeit));
   const hier = location.hash;
   const links = liste.map(e => {
-    if (e.art === 'neueAkte') return `<a href="#" data-offen data-neu="${esc(e.schluessel)}"><span>${esc(name(e.werte))}</span><small>${ENTWURF_TITEL.neueAkte}, ${esc(zeitKurz(e.zeit))}</small></a>`;
+    const a = anzeige(e);
+    if (a) {
+      const ziel = e.art === 'praxis' ? 'href="#praxis"' : `href="#" data-fenster="${esc(e.schluessel)}"`;
+      return `<a ${ziel} data-offen class="${e.art === 'praxis' && hier === '#praxis' ? 'on' : ''}"><span>${esc(a.titel)}</span><small>${esc(a.unter)}, ${esc(zeitKurz(e.zeit))}</small></a>`;
+    }
     const ziel = e.art === 'behandlung' ? `#behandlung/${e.pid}${e.bid ? '/' + e.bid : ''}` : `#akte/${e.pid}/${e.art}`;
     const b = e.bid ? nachId.get(e.bid) : null;
     const was = b ? `Behandlung vom ${datumText(aktuell(b).datum)}` : ENTWURF_TITEL[e.art];
@@ -208,11 +287,16 @@ function dialog(html, beiAbsenden, { beiAbbrechen } = {}) {
   d.className = '';
   d.innerHTML = `<form method="dialog" class="dl">${html}</form>`;
   const f = d.querySelector('form');
+  danebenSchliessen(d);
   f.querySelectorAll('button[value=abbrechen]').forEach(b => {
     b.type = 'button';
     b.addEventListener('click', async () => {
       try {
         if (beiAbbrechen && (await beiAbbrechen(f)) === false) return;
+        if (f._entwurf) {
+          if (f._entwurf.geaendert() && !await frage({ titel: 'Eingaben verwerfen?', text: 'Was du hier eingetragen hast, geht verloren.', ja: 'Verwerfen', gefahr: true })) return;
+          f._entwurf.fertig();
+        }
         d.close('abbrechen');
       } catch (err) { zeigeFehler(err); }
     });
@@ -222,7 +306,7 @@ function dialog(html, beiAbsenden, { beiAbbrechen } = {}) {
     e.preventDefault();
     try {
       const ok = await beiAbsenden(f, e.submitter);
-      if (ok !== false) d.close();
+      if (ok !== false) { f._entwurf?.fertig(); d.close(); }
     } catch (err) {
       zeigeFehler(err);
     }
@@ -232,11 +316,22 @@ function dialog(html, beiAbsenden, { beiAbbrechen } = {}) {
 }
 const dialogKnoepfe = (ok = 'Speichern') => `<div class="save"><button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn pri" value="ok">${ok}</button></div>`;
 
+// Ein Klick neben das Fenster schließt es. Gezählt wird nur, wenn Drücken und Loslassen daneben waren,
+// damit Markieren von Text im Fenster es nicht schließt.
+function danebenSchliessen(d) {
+  if (d._daneben) return;
+  d._daneben = true;
+  const aussen = e => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+  let unten = false;
+  d.addEventListener('pointerdown', e => { unten = aussen(e); });
+  d.addEventListener('click', e => { if (unten && aussen(e)) d.close(); unten = false; });
+}
+
 // Nachfrage im Stil des Tools. Liefert true, wenn der Hauptknopf gedrückt wurde.
 // gefahr: roter Knopf, „Zurück“ ist vorgewählt. Escape heißt immer „Zurück“.
 function frage({ titel, text = '', html = '', ja, nein = 'Zurück', gefahr = false }) {
   let d = $('#frage');
-  if (!d) { d = document.createElement('dialog'); d.id = 'frage'; d.className = 'frage'; document.body.append(d); }
+  if (!d) { d = document.createElement('dialog'); d.id = 'frage'; d.className = 'frage'; document.body.append(d); danebenSchliessen(d); }
   d.innerHTML = `<form method="dialog" class="dl"><h2>${esc(titel)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${html}
   <div class="save"><button class="btn" value="nein">${esc(nein)}</button><button class="btn ${gefahr ? 'bad' : 'pri'}" value="ja">${esc(ja)}</button></div></form>`;
   return new Promise(fertig => {
@@ -629,7 +724,7 @@ function kalVerschiebenFragen(s, datum, m) {
 }
 
 // Termin eintragen: in Cal.com buchen oder nur im Tool. Person über die Suche wählen oder neu anlegen.
-function terminDialog(datum = heuteISO(), minute = null) {
+function terminDialog(datum = heuteISO(), minute = null, schluessel = null) {
   const zustand = { personId: null, neu: false, wo: meta.calSchluessel ? 'cal' : 'tool' };
   const startTyp = TERMINTYPEN[0].name;
   const f = dialog(`<h2 style="margin-top:0">Termin eintragen</h2><div class="form">
@@ -750,6 +845,15 @@ function terminDialog(datum = heuteISO(), minute = null) {
   f.querySelector('#tWoText').addEventListener('click', e => { if (e.target.closest('a')) $('#dlg').close(); });
   woZeigen();
   personZeigen();
+  warnZeigen();
+  entwurfEinrichten(f, {
+    schluessel: schluessel || `termin/${neueId()}`, art: 'termin', daten: { datum, minute },
+    anzeige: f => ({ titel: zustand.personId && pd(zustand.personId) ? name(pd(zustand.personId)) : zustand.neu ? name({ vorname: f.vorname?.value.trim(), nachname: f.nachname?.value.trim() }) : 'Termin', unter: `Termin ${datumText(f.datum.value)}${f.uhrzeit.value ? ', ' + f.uhrzeit.value : ''}` }),
+    zustand: {
+      holen: () => ({ personId: zustand.personId, neu: zustand.neu, wo: zustand.wo, vorname: zustand.vorname || '', nachname: zustand.nachname || '' }),
+      setzen: z => { Object.assign(zustand, z); if (zustand.personId && !pd(zustand.personId)) zustand.personId = null; if (!meta.calSchluessel) zustand.wo = 'tool'; woZeigen(); personZeigen(); },
+    },
+  });
   warnZeigen();
   setTimeout(() => f.querySelector('#tSuche')?.focus(), 0);
 }
@@ -1101,6 +1205,7 @@ function anamneseWerte(f, roh = false) {
   a.gegenanzeigen = fd.getAll('ga').map(String).sort();
   a.datenschutz = fd.get('datenschutz') === 'on';
   a.erinnerung = fd.get('erinnerung') === 'on';
+  a.foto = f._foto || null;
   return a;
 }
 
@@ -1110,6 +1215,7 @@ function anamneseGrund(alt) {
   a.gegenanzeigen = [...(alt.gegenanzeigen || [])].map(String).sort();
   a.datenschutz = !!alt.datenschutz;
   a.erinnerung = !!alt.erinnerung;
+  a.foto = null;
   return a;
 }
 
@@ -1119,7 +1225,7 @@ function anamneseHtml(pid) {
   const a = { ...(s ? aktuell(s) : {}), ...(e ? e.werte : {}) };
   const ta = (k, l) => `<label class="w">${l}<textarea name="${k}" rows="2">${esc(a[k] || '')}</textarea></label>`;
   const ga = a.gegenanzeigen || [];
-  return `<form id="anamneseForm" data-pid="${esc(pid)}">${e ? entwurfHinweis(e, ' Ein gewähltes Foto wird nicht gemerkt.') : ''}<div class="spread" style="margin-bottom:12px"><span class="sample">${s ? `Angelegt am ${zeitText(angelegtAm(s))}${wurdeGeaendert(s) ? `, zuletzt geändert am ${zeitText(geaendertAm(s))}` : ''}` : 'Noch nicht ausgefüllt.'}</span></div>
+  return `<form id="anamneseForm" data-pid="${esc(pid)}">${e ? entwurfHinweis(e) : ''}<div class="spread" style="margin-bottom:12px"><span class="sample">${s ? `Angelegt am ${zeitText(angelegtAm(s))}${wurdeGeaendert(s) ? `, zuletzt geändert am ${zeitText(geaendertAm(s))}` : ''}` : 'Noch nicht ausgefüllt.'}</span></div>
   <div class="grid2"><div class="card"><h2 style="margin-top:0">Beschwerden</h2><div class="form">${ANAMNESE_FELDER[0][1].map(([k, l]) => ta(k, l)).join('')}</div></div>
   <div class="card"><h2 style="margin-top:0">Gesundheit</h2><div class="form">${ANAMNESE_FELDER[1][1].map(([k, l]) => ta(k, l)).join('')}</div></div></div>
   <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Gegenanzeigen</h2><div class="facts checks">${GEGENANZEIGEN.map(x => `<label class="check"><input type="checkbox" name="ga" value="${esc(x)}" ${ga.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div><p class="sample">Angekreuzte Punkte stehen bei jeder Behandlung oben neben dem Namen.</p></div>
@@ -1622,7 +1728,7 @@ const zahlungOptionen = x => ZAHLUNG_WAHL.map(([k, l]) => `<option value="${k}" 
 const zahlungAusWahl = w => (w === 'ueberweisung-ein' ? { zahlung: 'ueberweisung', eingegangen: true } : { zahlung: zahlungArt(String(w)), eingegangen: w !== 'ueberweisung' });
 
 // neu: der Satz ist noch nicht gespeichert und entsteht erst mit „Übernehmen“.
-function rechnungBearbeitenDialog(s, neu = false) {
+function rechnungBearbeitenDialog(s, neu = false, schluessel = null) {
   const r = aktuell(s);
   const inh = JSON.parse(JSON.stringify(rechnungsInhalt(D, r, heuteISO())));
   const sammel = r.typ === 'sammel';
@@ -1674,11 +1780,17 @@ function rechnungBearbeitenDialog(s, neu = false) {
   const dazu = f.querySelector('#pDazu');
   if (dazu) dazu.onclick = () => f.querySelector('#pzeilen').insertAdjacentHTML('beforeend', zeile());
   f.querySelector('#pzeilen').onclick = e => { if (e.target.closest('[data-weg]') && f.querySelectorAll('#pzeilen .prow').length > 1) e.target.closest('.prow').remove(); };
+  const altId = neu && r.berichtigt ? r.berichtigt.altId : null;
+  entwurfEinrichten(f, {
+    schluessel: schluessel || (altId ? `berichtigung/${altId}` : `rechnung/${s.id}`), art: 'rechnung', daten: { rid: altId ? null : s.id, altId },
+    anzeige: f => ({ titel: f.name.value.trim() || rTitel(r), unter: `${rTitel(r)} ${neu ? 'anlegen' : 'bearbeiten'}` }),
+    vorbereiten: w => zeilenAnpassen(f.querySelector('#pzeilen'), '.prow', w.felder.filter(([n]) => n === 'p_datum').length, zeile),
+  });
 }
 
-function kleinFreiDialog() {
+function kleinFreiDialog(schluessel = null) {
   const pr = praxisDaten(D);
-  dialog(`<h2 style="margin-top:0">Neue Kleinbetragsrechnung</h2><p class="sample">Ohne Akte, z. B. für eine Einzelmassage. Mit Akte geht es schneller über die Behandlung im Verlauf.</p>
+  const f = dialog(`<h2 style="margin-top:0">Neue Kleinbetragsrechnung</h2><p class="sample">Ohne Akte, z. B. für eine Einzelmassage. Mit Akte geht es schneller über die Behandlung im Verlauf.</p>
   <div class="form"><label>Datum<input type="date" name="datum" required value="${heuteISO()}"></label>
   <label>Leistung<input name="text" required list="leistungenOhne" value="${esc(LEISTUNGEN_OHNE_VERORDNUNG[0])}"></label>
   <label>Betrag €<input name="betrag" inputmode="decimal" required value="${esc(euroFeld(pr.preise.entspannung))}"></label>
@@ -1695,6 +1807,7 @@ function kleinFreiDialog() {
       inhalt: { datum, praxis: praxisAuszug(pr), person: nm ? { name: nm, adresse: '', geburtsdatum: '', svnr: '', kasse: '' } : null, verordnung: null, behandlungNr: null, positionen: [{ datum, text: String(fd.get('text')).trim(), dauer: null, ...zahlungAusWahl(fd.get('zahlung')), beleg: '', betragCent, hausbesuchCent: null, vermerk: '' }], steuerhinweis: steuerhinweis(pr, false) },
     });
   });
+  entwurfEinrichten(f, { schluessel: schluessel || `kleinFrei/${neueId()}`, art: 'kleinFrei', anzeige: f => ({ titel: f.name.value.trim() || 'ohne Namen', unter: 'Kleinbetragsrechnung' }) });
 }
 
 // ----- Praxis-Daten -----
@@ -1751,10 +1864,11 @@ async function praxisSpeichern(f) {
   const hb = euroZuCent(fd.get('hausbesuch'));
   if (hb == null) throw new Error('Der Hausbesuch-Zuschlag ist keine gültige Zahl.');
   daten.hausbesuchCent = hb;
-  if (alt && JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { toast('Nichts geändert.'); return; }
+  if (alt && JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { f._entwurf?.fertig(); toast('Nichts geändert.'); zeigen('praxis'); return; }
   await speichern([alt ? neueFassung(alt, daten) : { ...neuerDatensatz('praxis', daten), id: PRAXIS_ID }]);
+  f._entwurf?.fertig();
   toast('Praxis-Daten gespeichert.');
-  zeigen();
+  zeigen('praxis');
 }
 
 // ----- Kassen-Info -----
@@ -1778,7 +1892,7 @@ SEITEN.kassen = () => {
   <div class="row" style="margin-top:16px"><button class="btn" type="button" data-aktion="tarifeBearbeiten">Tarife bearbeiten</button></div>`;
 };
 
-function tarifeDialog() {
+function tarifeDialog(schluessel = null) {
   const pr = praxisDaten(D);
   const t = tarife(pr);
   const f = dialog(`<h2 style="margin-top:0">Tarife bearbeiten</h2><p class="sample">Wenn die Kassen neue Tarife veröffentlichen. Text frei, z. B. „10,60 €“.</p>
@@ -1793,9 +1907,11 @@ function tarifeDialog() {
   $('#dlg').className = 'breit';
   f.querySelector('#tarifVorgabe').onclick = async () => {
     if (!await frage({ titel: 'Tarife zurücksetzen?', text: 'Alle Tarife werden auf den WKO-Stand 2026 gesetzt. Deine Änderungen gehen verloren.', ja: 'Zurücksetzen', gefahr: true })) return;
+    f._entwurf.fertig();
     $('#dlg').close();
     try { await tarifeSpeichern(null); } catch (err) { zeigeFehler(err); }
   };
+  entwurfEinrichten(f, { schluessel: schluessel || 'tarife', art: 'tarife', anzeige: () => ({ titel: 'Tarife', unter: 'Kassen-Info' }) });
 }
 
 async function tarifeSpeichern(neu) {
@@ -2034,47 +2150,23 @@ function ladenBestaetigen(p, zusammen, bericht) {
 // „Anlegen“ oder „Abbrechen“ zugeht. Aus einem Termin gemerkt wird auch der Termin, damit er
 // nach dem Anlegen der Akte zugeordnet wird.
 function personDialog(vorgabe = {}, terminId = null, schluessel = null) {
-  if (neueAkte) neueAkte.festhalten();
   const start = { kasse: 'ÖGK', ...vorgabe };
-  const k = schluessel || `neueAkte/${neueId()}`;
-  const e = entwuerfe.get(k);
-  const grund = stammGrund(start);
-  let erledigt = false;
-  const geaendert = f => JSON.stringify(stammAusForm(f)) !== JSON.stringify(grund);
-  const hinweis = e ? `<div class="hint entwurf"><div><b>Noch nicht gespeichert</b><span>Angefangen, zuletzt geändert ${esc(zeitKurz(e.zeit))}. „Abbrechen“ verwirft den Entwurf.</span></div></div>` : '';
-  const f = dialog(`<h2 style="margin-top:0">Neue Akte</h2>${hinweis}<div class="form">${stammFelder(e ? { ...start, ...e.werte } : start)}</div>${dialogKnoepfe('Anlegen')}`, async f => {
+  const f = dialog(`<h2 style="margin-top:0">Neue Akte</h2><div class="form">${stammFelder(start)}</div>${dialogKnoepfe('Anlegen')}`, async f => {
     const p = stammAusForm(f);
     const doppelt = personen().find(s => { const x = aktuell(s); return x.vorname.toLowerCase() === p.vorname.toLowerCase() && x.nachname.toLowerCase() === p.nachname.toLowerCase() && (x.geburtsdatum || '') === (p.geburtsdatum || ''); });
     if (doppelt && !await frage({ titel: 'Zweite Akte anlegen?', text: `${name(p)} gibt es schon.`, ja: 'Zweite Akte anlegen' })) return false;
     const s = neuerDatensatz('person', p);
-    erledigt = true;
-    try { await speichern([s]); } catch (err) { erledigt = false; throw err; }
-    entwurfAblegen(k, null);
-    if (neueAkte && neueAkte.schluessel === k) neueAkte = null;
+    await speichern([s]);
+    f._entwurf.fertig();
     toast('Akte angelegt.');
     const termin = terminId ? nachId.get(terminId) : null;
     if (termin) {
       await speichern([neueFassung(termin, { ...aktuell(termin), personId: s.id, zuordnungHaendisch: true })]);
       location.hash = `#behandlung/${s.id}`;
     } else location.hash = `#akte/${s.id}`;
-  }, {
-    beiAbbrechen: async f => {
-      if (geaendert(f) && !await frage({ titel: 'Neue Akte verwerfen?', text: 'Deine Eingaben zu dieser Akte gehen verloren.', ja: 'Verwerfen', gefahr: true })) return false;
-      erledigt = true;
-      entwurfAblegen(k, null);
-      if (neueAkte && neueAkte.schluessel === k) neueAkte = null;
-    },
   });
   f.id = 'personForm';
-  const festhalten = () => {
-    if (erledigt || !f.isConnected) return;
-    entwurfAblegen(k, geaendert(f) ? { schluessel: k, art: 'neueAkte', pid: null, bid: null, werte: stammAusForm(f, true), vorgabe: start, terminId, zeit: jetzt() } : null);
-  };
-  neueAkte = { schluessel: k, festhalten };
-  $('#dlg').addEventListener('close', () => {
-    festhalten();
-    if (neueAkte && neueAkte.schluessel === k) neueAkte = null;
-  }, { once: true });
+  entwurfEinrichten(f, { schluessel: schluessel || `neueAkte/${neueId()}`, art: 'neueAkte', daten: { vorgabe: start, terminId }, anzeige: f => ({ titel: name(stammAusForm(f)), unter: ENTWURF_TITEL.neueAkte }) });
 }
 
 async function fotoVerkleinern(datei, max = 1600) {
@@ -2087,7 +2179,7 @@ async function fotoVerkleinern(datei, max = 1600) {
   return c.toDataURL('image/jpeg', 0.72);
 }
 
-function verordnungDialog(pid, vid) {
+function verordnungDialog(pid, vid, schluessel = null) {
   const alt = vid ? nachId.get(vid) : null;
   const v = alt ? aktuell(alt) : { kasse: pd(pid).kasse || 'ÖGK', datum: heuteISO(), leistungen: [{ wortlaut: '', anzahl: 10 }] };
   const vs = vorschlaege(D);
@@ -2109,7 +2201,7 @@ function verordnungDialog(pid, vid) {
     const leistungen = w.map((wortlaut, i) => ({ wortlaut, anzahl: n[i] })).filter(l => l.wortlaut);
     if (!leistungen.length) { toast('Bitte mindestens eine Leistung eintragen.', true); return false; }
     if (leistungen.some(l => !(l.anzahl >= 1))) { toast('Die Anzahl muss mindestens 1 sein.', true); return false; }
-    const foto = await fotoVerkleinern(gewaehltesFoto(f));
+    const foto = await gewaehltesBild(f);
     const daten = {
       personId: pid,
       kasse: String(fd.get('kasse')),
@@ -2130,6 +2222,17 @@ function verordnungDialog(pid, vid) {
   f.kasse.onchange = bew; bew();
   f.querySelector('#zeileDazu').onclick = () => f.querySelector('#zeilen').insertAdjacentHTML('beforeend', zeile());
   f.querySelector('#zeilen').onclick = e => { if (e.target.closest('[data-weg]') && f.querySelectorAll('#zeilen .lrow').length > 1) e.target.closest('.lrow').remove(); };
+  entwurfEinrichten(f, {
+    schluessel: schluessel || `verordnung/${pid}/${vid || 'neu'}`, art: 'verordnung', daten: { pid, vid: vid || null },
+    anzeige: () => ({ titel: name(pd(pid)), unter: alt ? 'Verordnung ändern' : 'Neue Verordnung' }),
+    vorbereiten: w => zeilenAnpassen(f.querySelector('#zeilen'), '.lrow', w.felder.filter(([n]) => n === 'wortlaut').length, zeile),
+  });
+}
+
+// Bringt eine Liste von Zeilen auf die gewünschte Anzahl (mindestens eine).
+function zeilenAnpassen(box, sel, anzahl, neueZeile) {
+  while (box.querySelectorAll(sel).length < anzahl) box.insertAdjacentHTML('beforeend', neueZeile());
+  while (box.querySelectorAll(sel).length > Math.max(1, anzahl)) [...box.querySelectorAll(sel)].pop().remove();
 }
 
 function terminZuordnenDialog(s) {
@@ -2227,14 +2330,28 @@ function zeigen(ausser = null) {
   try {
     if (r.seite === 'akte') el.innerHTML = SEITEN.akte(r.a);
     else if (r.seite === 'behandlung') { el.innerHTML = SEITEN.behandlung(r.a, r.b); if ($('#behForm')) behandlungEinrichten(); }
+    else if (r.seite === 'praxis') { el.innerHTML = SEITEN.praxis(); praxisEinrichten(); }
     else if (r.seite === 'rechnung') el.innerHTML = SEITEN.rechnung(r.a);
     else el.innerHTML = (SEITEN[r.seite] || SEITEN.heute)();
     if (r.seite === 'personen') filterAnwenden();
     if (r.seite === 'kalender') kalKopfMessen();
+    anamneseFotoEinsetzen();
   } catch (err) {
     el.innerHTML = '<h1>Fehler</h1><p class="fehler">Diese Seite ließ sich nicht anzeigen.</p>';
     zeigeFehler(err);
   }
+}
+
+function praxisEinrichten() {
+  const f = $('#praxisForm');
+  if (f) entwurfEinrichten(f, { schluessel: 'praxis', art: 'praxis', imFenster: false, anzeige: () => ({ titel: 'Praxis-Daten', unter: 'Praxis-Daten ändern' }) });
+}
+
+// Ein Foto aus dem Entwurf der Erstanamnese ins neu gezeichnete Formular übernehmen.
+function anamneseFotoEinsetzen() {
+  const af = $('#anamneseForm');
+  const e = af && entwuerfe.get(entwurfSchluessel('anamnese', af.dataset.pid));
+  if (e?.werte.foto) { af._foto = e.werte.foto; fotoAnzeigen(af); }
 }
 
 function aktePid() { const r = route(); return r.seite === 'akte' || r.seite === 'behandlung' ? r.a : null; }
@@ -2244,6 +2361,7 @@ function akteInhaltNeu(ausser = null) {
   const pid = aktePid();
   if (!pid || !$('#akteInhalt')) return;
   $('#akteInhalt').innerHTML = akteInhalt(pid);
+  anamneseFotoEinsetzen();
   $$('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === aktTab); b.setAttribute('aria-selected', b.dataset.tab === aktTab); });
 }
 
@@ -2251,10 +2369,11 @@ document.addEventListener('click', async e => {
   const info = e.target.closest('[data-info]');
   if (info) { const t = document.getElementById(info.dataset.info); t.hidden = !t.hidden; info.classList.toggle('on', !t.hidden); info.setAttribute('aria-expanded', !t.hidden); return; }
   const offen = e.target.closest('[data-offen]');
-  if (offen && offen.dataset.neu) {
+  if (offen && offen.dataset.fenster) {
     e.preventDefault();
-    const en = entwuerfe.get(offen.dataset.neu);
-    if (en) personDialog(en.vorgabe || {}, en.terminId || null, en.schluessel);
+    const en = entwuerfe.get(offen.dataset.fenster);
+    const oeffnen = en && FENSTER_OEFFNEN[en.art];
+    if (oeffnen && oeffnen(en) === false) { entwurfAblegen(en.schluessel, null); toast('Das gehört zu etwas, das es nicht mehr gibt. Der angefangene Eintrag ist verworfen.', true); }
     return;
   }
   if (offen) {
@@ -2321,12 +2440,14 @@ document.addEventListener('click', async e => {
       behandlungFertig();
       location.hash = `#akte/${form.pid}`;
     } else if (k === 'entwurfVerwerfen') {
-      if (!await frage({ titel: 'Entwurf verwerfen?', text: 'Deine Eingaben gehen verloren.', ja: 'Verwerfen', gefahr: true })) return;
+      if (!await frage({ titel: 'Eingaben verwerfen?', text: 'Was du hier eingetragen hast, geht verloren.', ja: 'Verwerfen', gefahr: true })) return;
       const sk = a.dataset.k;
       if (sk.startsWith('stamm/')) stammEdit = false;
+      const ff = a.closest('form[data-entwurf]');
+      ff?._entwurf.fertig();
       entwurfAblegen(sk, null);
-      toast('Entwurf verworfen.');
-      zeigen(sk);
+      toast('Verworfen.');
+      if (ff && ff.closest('#dlg')) $('#dlg').close(); else zeigen(sk);
     } else if (k === 'sucheLeeren') {
       suche = '';
       const q = $('#suche');
@@ -2388,7 +2509,7 @@ document.addEventListener('submit', async e => {
       a.datenschutz = fd.get('datenschutz') === 'on';
       a.erinnerung = fd.get('erinnerung') === 'on';
       const ak = entwurfSchluessel('anamnese', pid);
-      a.foto = (await fotoVerkleinern(gewaehltesFoto(f))) || (alt ? aktuell(alt).foto || null : null);
+      a.foto = (await gewaehltesBild(f)) || (alt ? aktuell(alt).foto || null : null);
       if (alt && JSON.stringify(a) === JSON.stringify(aktuell(alt))) { entwurfAblegen(ak, null); toast('Nichts geändert.'); zeigen(ak); return; }
       await speichern([alt ? neueFassung(alt, a) : neuerDatensatz('anamnese', a)]);
       entwurfAblegen(ak, null);
@@ -2404,6 +2525,8 @@ document.addEventListener('change', e => {
   box.querySelectorAll('input[data-foto]').forEach(i => { if (i !== e.target) i.value = ''; });
   const d = e.target.files[0];
   box.querySelector('.fotoname').textContent = d ? (e.target.name === 'fotoKamera' ? 'Foto aufgenommen' : d.name) : 'Noch keins gewählt';
+  const f = e.target.form;
+  if (d && f) fotoVerkleinern(d).then(bild => { f._foto = bild; entwurfBald(); }).catch(zeigeFehler);
 });
 
 document.addEventListener('input', e => {
@@ -2435,7 +2558,7 @@ async function start() {
     zeigeFehler(err);
     return;
   }
-  for (const [k, e] of entwuerfe) if (e.art !== 'neueAkte' && !nachId.get(e.pid)) entwurfAblegen(k, null);
+  for (const [k, e] of entwuerfe) if (['behandlung', 'stamm', 'anamnese'].includes(e.art) && !nachId.get(e.pid)) entwurfAblegen(k, null);
   fussZeigen();
   zeigen();
   calAbholen();
