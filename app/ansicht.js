@@ -1751,12 +1751,12 @@ SEITEN.kassen = () => {
   <p style="font-size:20px;margin:0 0 8px"><b>10× Heilmassage 20 Min + 10× Bindegewebsmassage 20 Min</b></p>
   <p>ergibt <b>15,40 €</b> pro Termin. Bei Lymphödem: <b>Manuelle Lymphdrainage 45 Min</b> = 16,90 €.</p>
   <p class="sample">Auf der Verordnung müssen stehen: Anzahl, Bezeichnung, Dauer, Diagnose. Pro Verordnung höchstens zwei verschiedene Maßnahmen. Verschiedene Leistungen dürfen am selben Termin kombiniert werden, dieselbe zweimal nicht. Hausbesuch nur, wenn er verordnet ist, dann als Zuschlag pro Termin.</p></section>
-  <section class="card"><h2 style="margin-top:0">Bewilligung und Fristen</h2><div class="scroll"><table class="liste"><thead><tr><th>Kasse</th><th>Bewilligung</th><th>Beginn</th></tr></thead><tbody>
-  <tr><td class="titel">ÖGK</td><td data-l="Bewilligung">nein (bis mind. 30.6.2027)</td><td data-l="Beginn">Empfehlung binnen 30 Tagen</td></tr>
-  <tr><td class="titel">BVAEB</td><td data-l="Bewilligung">nein</td><td data-l="Beginn">binnen 1 Monat; Unterschrift der Patientin</td></tr>
-  <tr><td class="titel">SVS</td><td data-l="Bewilligung"><b>ja, vorher</b></td><td data-l="Beginn">binnen 3 Monaten ab Bewilligung</td></tr></tbody></table></div></section></div>
-  <h2>Zuschüsse pro Sitzung</h2><div class="scroll"><table class="liste drei"><thead><tr><th>Leistung</th>${KASSEN_SPALTEN.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>
-  ${t.map(z => `<tr><td class="titel">${esc(z[0])}</td>${KASSEN_SPALTEN.map((k, i) => `<td data-l="${k}">${esc(z[i + 1])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  <section class="card"><h2 style="margin-top:0">Bewilligung und Fristen</h2><div class="scroll"><table class="stack"><thead><tr><th>Kasse</th><th>Bewilligung</th><th>Beginn</th></tr></thead><tbody>
+  <tr><td data-l="Kasse">ÖGK</td><td data-l="Bewilligung">nein (bis mind. 30.6.2027)</td><td data-l="Beginn">Empfehlung binnen 30 Tagen</td></tr>
+  <tr><td data-l="Kasse">BVAEB</td><td data-l="Bewilligung">nein</td><td data-l="Beginn">binnen 1 Monat; Unterschrift der Patientin</td></tr>
+  <tr><td data-l="Kasse">SVS</td><td data-l="Bewilligung"><b>ja, vorher</b></td><td data-l="Beginn">binnen 3 Monaten ab Bewilligung</td></tr></tbody></table></div></section></div>
+  <h2>Zuschüsse pro Sitzung</h2><div class="scroll"><table class="stack"><thead><tr><th>Leistung</th>${KASSEN_SPALTEN.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>
+  ${t.map(z => `<tr><td data-l="Leistung"><b>${esc(z[0])}</b></td>${KASSEN_SPALTEN.map((k, i) => `<td data-l="${k}">${esc(z[i + 1])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
   <p class="sample">${pr.tarife ? 'Von dir geändert.' : 'Stand: ÖGK ab 1.1.2025 (2026 unverändert), BVAEB 2026, SVS ab 1.1.2026. Quelle: WKO „Heilmasseurzuschüsse nach Kassen 2026“. Die SVS-Lymphdrainage 50 Min gibt es nicht mehr.'}</p>
   <h2>Rechnungen übergeben</h2><div class="card"><p style="margin:0">Ausdrucken und übergeben. Die Patientin kann das Papier abfotografieren und in der Kassen-App hochladen. Nie unverschlüsselt per E-Mail, auch nicht mit Einverständnis.</p></div>
   <div class="row" style="margin-top:16px"><button class="btn" type="button" data-aktion="tarifeBearbeiten">Tarife bearbeiten</button></div>`;
