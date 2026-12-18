@@ -7,7 +7,7 @@
 export const FORMAT_DATEN = 'praxis-tool-daten';
 export const VERSION_DATEN = 1;
 
-export const ARTEN = ['person', 'verordnung', 'behandlung', 'anamnese', 'termin', 'rechnung', 'praxis'];
+export const ARTEN = ['person', 'verordnung', 'behandlung', 'anamnese', 'termin', 'rechnung', 'praxis', 'ausgabe'];
 
 export const neueId = () =>
   (globalThis.crypto?.randomUUID?.() ??

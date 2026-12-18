@@ -511,3 +511,38 @@ nav.mehrlinks::before,nav.mehrrechts::after{opacity:1}
 
 /* Foto aus einem angefangenen Eintrag */
 .fotomini{width:32px;height:32px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:6px}
+/* Ausgaben und Jahresabrechnung */
+.summen{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.summen.drei{grid-template-columns:repeat(3,minmax(0,1fr))}
+.summen .card b{display:block;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chipluecke{flex:none;width:12px}
+.gut{color:var(--ok);font-weight:600}
+.fehltleise{color:var(--warn);font-weight:600}
+.ausghinweis{min-height:4.5em;margin:0}
+.ausghinweis.fehlertext{font-size:13px}
+.jahrzwei{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.monate{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;height:140px;margin-top:8px}
+.monate>div{display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.monate i{display:block;background:var(--side)}
+.monate i.gew{background:var(--acc);border-radius:5px 5px 0 0}
+.monate i.gew[style^="height:0"]+i{border-radius:5px 5px 0 0}
+.monatsnamen{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;font-size:12px;color:var(--mute);text-align:center;margin-top:4px}
+.legende{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute);margin-top:8px}
+.legende span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--side)}
+.legende span.gew::before{background:var(--acc)}
+.kz{margin-top:8px}
+.kz td,.kz th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;font-variant-numeric:tabular-nums;vertical-align:top}
+.kz th{font-size:14px;color:var(--mute);font-weight:600}
+.kz .r{text-align:right;white-space:nowrap}
+.kz tr.end td{font-weight:700}
+.weg{border:2px solid transparent}
+.weg.besser{border-color:var(--ok)}
+.weg>.spread{align-items:center}
+@media(max-width:900px){.jahrzwei{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.summen.drei{grid-template-columns:minmax(0,1fr);gap:8px}.summen.drei .card{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:12px 16px}.summen .card b{font-size:20px}.monate,.monatsnamen{gap:3px}}
+.hint.mitknopf{align-items:center}
+.hint.mitknopf>div{flex:1}
+.hint.mitknopf>.btn{flex:none}
+.nw{white-space:nowrap}
+.form .spalte{display:flex;flex-direction:column;gap:4px}
+.form .spalte .kopfzeile{align-items:center}
