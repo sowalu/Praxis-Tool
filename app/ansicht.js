@@ -881,7 +881,7 @@ async function planBuchen() {
 
 function abgesagtDialog() {
   const l = abgesagteTermine().sort((a, b) => (aktuell(b).datum + aktuell(b).uhrzeit).localeCompare(aktuell(a).datum + aktuell(a).uhrzeit)).slice(0, 300);
-  dialog(`<h2 style="margin-top:0">Abgesagte Termine</h2>${l.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Termin</th><th>Person</th><th>Termintyp</th><th>Abgesagt</th></tr></thead><tbody>${l.map(s => { const t = aktuell(s); return `<tr><td data-l="Termin">${esc(datumText(t.datum))} ${esc(t.uhrzeit || '')}</td><td data-l="Person">${t.personId && pd(t.personId) ? `<a href="#akte/${t.personId}">${esc(terminName(t))}</a>` : esc(terminName(t))}</td><td data-l="Termintyp">${esc(typKurz(t))}</td><td data-l="Abgesagt">${t.calAbgesagt ? 'in Cal.com' : 'im Tool'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="leer">Keine abgesagten Termine.</p>'}<div class="save"><button class="btn pri" value="abbrechen" formnovalidate>Schließen</button></div>`, () => true);
+  dialog(`<h2 style="margin-top:0">Abgesagte Termine</h2>${l.length ? `<div class="scroll"><table class="liste"><thead><tr><th>Person</th><th>Termintyp</th><th>Termin</th><th>Abgesagt</th></tr></thead><tbody>${l.map(s => { const t = aktuell(s); return `<tr><td class="titel">${t.personId && pd(t.personId) ? `<a href="#akte/${t.personId}">${esc(terminName(t))}</a>` : esc(terminName(t))}</td><td class="unter">${esc(typKurz(t))}</td><td data-l="Termin">${esc(datumText(t.datum))} ${esc(t.uhrzeit || '')}</td><td data-l="Abgesagt">${t.calAbgesagt ? 'in Cal.com' : 'im Tool'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="leer">Keine abgesagten Termine.</p>'}<div class="save"><button class="btn pri" value="abbrechen" formnovalidate>Schließen</button></div>`, () => true);
 }
 
 // Klicks im Kalender
@@ -989,11 +989,11 @@ SEITEN.personen = () => {
     const gw = Object.keys(GEWERBE).filter(k => g[k]).join(' ');
     const z = v ? zaehler(D, v) : null;
     const kurz = [p.geburtsdatum ? `geb. ${datumText(p.geburtsdatum)}` : '', p.kasse || '', b ? '' : 'noch keine Behandlung'].filter(Boolean).join(' · ');
-    return `<tr data-gewerbe="${gw}" data-such="${esc(leistungenVon(s.id).join(' '))}"><td data-l="Name"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}</td><td class="kurz">${esc(kurz)}</td><td data-l="Geburtsdatum">${esc(datumText(p.geburtsdatum))}</td><td data-l="Kasse">${esc(p.kasse || '')}</td><td data-l="Serie">${z ? `${zaehlerHtml(z)}<small>${z.gemacht} von ${z.gesamt}</small>` : ''}</td><td data-l="Zuletzt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
+    return `<tr data-gewerbe="${gw}" data-such="${esc(leistungenVon(s.id).join(' '))}"><td class="titel"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}</td><td class="unter nurhandy">${esc(kurz)}</td><td class="nurpc">${esc(datumText(p.geburtsdatum))}</td><td class="nurpc">${esc(p.kasse || '')}</td><td data-l="Serie">${z ? `${zaehlerHtml(z)}<small>${z.gemacht} von ${z.gesamt}</small>` : ''}</td><td data-l="zuletzt behandelt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
   }).join('');
   return `<div class="spread"><div><h1>KundInnen</h1><p class="sub">${ps.length} ${ps.length === 1 ? 'Akte' : 'Akten'}, nach Nachname sortiert</p></div><button class="btn pri" type="button" data-aktion="neuePerson">+ Neue Akte</button></div>
   <div class="search"><span class="suchfeld"><input id="suche" type="search" placeholder="Name oder Leistung suchen …" aria-label="Name oder Leistung suchen" value="${esc(suche)}"><button type="button" class="suchweg" data-aktion="sucheLeeren" title="Suche löschen" aria-label="Suche löschen" ${suche ? '' : 'hidden'}>×</button></span><div class="chips">${[['alle', 'Alle'], ['heilmassage', 'Heilmassage'], ['gewerblich', 'Gewerblich']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
-  ${ps.length ? `<div class="scroll"><table class="akten"><thead><tr><th>Name</th><th class="kurz"></th><th>Geburtsdatum</th><th>Kasse</th><th>Serie</th><th>Zuletzt</th></tr></thead><tbody>${zeilen}</tbody></table></div>` : '<p class="leer">Noch keine Akten. Leg mit „+ Neue Akte“ die erste an, oder lade eine Sicherung.</p>'}`;
+  ${ps.length ? `<div class="scroll"><table class="liste"><thead><tr><th>Name</th><th class="nurhandy"></th><th>Geburtsdatum</th><th>Kasse</th><th>Serie</th><th>Zuletzt</th></tr></thead><tbody>${zeilen}</tbody></table></div>` : '<p class="leer">Noch keine Akten. Leg mit „+ Neue Akte“ die erste an, oder lade eine Sicherung.</p>'}`;
 };
 
 function filterAnwenden() {
@@ -1015,7 +1015,7 @@ function akteKopf(pid, mitForm) {
   const sub = v ? esc(aktuell(v).diagnose || verordnungsText(aktuell(v))) : 'Keine laufende Verordnung';
   return `<p class="sample" style="margin:0 0 8px"><a href="#personen" style="color:inherit">KundInnen</a> / ${esc(name(p))}</p>
   <div class="spread" style="margin-bottom:12px"><div><h1>${esc(name(p))}</h1><p class="sub" style="margin:0">${z && mitForm ? `Behandlung ${Math.min(z.gemacht + 1, z.gesamt)} von ${z.gesamt} · ` : ''}${sub}${ga.length ? ` · <span class="pill warn">${esc(ga.join(', '))}</span>` : ''}</p></div>
-  <span class="row">${z ? zaehlerHtml(z) : ''}${mitForm ? '' : `<a class="btn pri" href="#behandlung/${pid}" style="text-decoration:none">Behandlung beginnen</a>`}<button class="btn" type="button" data-aktion="verordnung" data-p="${pid}">+ Verordnung</button><button class="btn" type="button" data-aktion="planStart" data-art="folge" data-p="${pid}">+ Folgetermin</button><button class="btn" type="button" data-aktion="planStart" data-art="serie" data-p="${pid}">+ Serie planen</button></span></div>`;
+  <span class="row aktknoepfe">${z ? zaehlerHtml(z) : ''}${mitForm ? '' : `<a class="btn pri" href="#behandlung/${pid}" style="text-decoration:none">Behandlung beginnen</a>`}<button class="btn" type="button" data-aktion="verordnung" data-p="${pid}">+ Verordnung</button><button class="btn" type="button" data-aktion="planStart" data-art="folge" data-p="${pid}">+ Folgetermin</button><button class="btn" type="button" data-aktion="planStart" data-art="serie" data-p="${pid}">+ Serie planen</button></span></div>`;
 }
 
 function akteTabs(pid) {
@@ -1037,13 +1037,15 @@ function verlaufHtml(pid) {
   return `<div class="list">${bs.map((s, i) => {
     const b = aktuell(s);
     const beleg = belegNummer(D, s);
-    const info = [GEWERBE[gewerbeVon(b)], b.leistungen.join(' + '), b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
+    const leistung = b.leistungen.join(' + ');
+    const gewerbe = GEWERBE[gewerbeVon(b)];
+    const info = [leistung.toLowerCase().includes(gewerbe.toLowerCase()) ? '' : gewerbe, leistung, b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
     return `<details class="beh" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
     <div class="bbody"><div><div class="doc">${bereinigeDoku(b.doku) || '<span class="sample">Keine Doku.</span>'}</div>
     ${b.vermerk ? `<p class="sample">Vermerk für die Rechnung: ${esc(b.vermerk)}</p>` : ''}
     ${terminNotizAm(pid, b.datum) ? `<p class="sample">Notiz zum Termin: ${esc(terminNotizAm(pid, b.datum))}</p>` : ''}
     <div class="row" style="margin-top:10px">${b.storniert ? '' : `<a class="btn sm" href="#behandlung/${pid}/${s.id}" style="text-decoration:none">Ergänzen oder ändern</a>${belegKnopf(s)}`}${wurdeGeaendert(s) ? `<span class="sample">zuletzt geändert am ${zeitText(geaendertAm(s))}</span>` : ''}</div>
-    </div>${vorschau(b.striche || [])}</div></details>`;
+    </div>${(b.striche || []).some(x => !x.radierer) ? vorschau(b.striche) : ''}</div></details>`;
   }).join('')}</div>`;
 }
 
@@ -1431,10 +1433,12 @@ function rechnungsTabelle(saetze, leer) {
     if ((x.status === 'entwurf') !== (y.status === 'entwurf')) return x.status === 'entwurf' ? -1 : 1;
     return String(y.nummer || angelegtAm(b)).localeCompare(String(x.nummer || angelegtAm(a)));
   });
-  return `<div class="scroll"><table class="stack"><thead><tr><th>Nr.</th><th>Datum</th><th>Name</th><th>Art</th><th style="text-align:right">Betrag</th><th>Status</th></tr></thead><tbody>${sortiert.map(s => {
+  return `<div class="scroll"><table class="liste"><thead><tr><th>Name</th><th>Art</th><th>Nr.</th><th>Datum</th><th>Status</th><th class="betrag">Betrag</th></tr></thead><tbody>${sortiert.map(s => {
     const r = aktuell(s);
     const inh = rechnungsInhalt(D, r, h);
-    return `<tr><td><a href="#rechnung/${s.id}">${r.nummer ? esc(r.nummer) : 'Entwurf'}</a></td><td>${esc(datumText(inh.datum))}</td><td>${esc(rName(r, inh))}</td><td>${esc(rTitel(r, inh))}</td><td style="text-align:right">${esc(centZuEuro(summeCent(inh)))}</td><td>${rStatus(s)}</td></tr>`;
+    const nm = rName(r, inh);
+    const nr = r.nummer ? `Nr. ${r.nummer}` : 'noch ohne Nummer';
+    return `<tr><td class="titel"><a href="#rechnung/${s.id}"${inh.person || r.typ !== 'klein' ? '' : ' class="leise"'}>${esc(nm)}</a></td><td class="unter">${esc(rTitel(r, inh))}<span class="nurhandy"> · ${esc(nr)}</span></td><td class="nurpc">${r.nummer ? esc(r.nummer) : '<span class="leise">noch keine</span>'}</td><td data-l="Datum">${esc(datumText(inh.datum))}</td><td data-l="Status">${rStatus(s)}</td><td class="betrag">${esc(centZuEuro(summeCent(inh)))}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
@@ -1468,7 +1472,7 @@ SEITEN.rechnungen = () => {
   ${grenzeHtml(jahr)}
   ${!pr.name || !pr.adresse ? '<div class="hint bad" style="margin-bottom:12px"><div><b>Praxis-Daten fehlen</b><span>Name und Adresse stehen auf jeder Rechnung. <a href="#praxis">Praxis-Daten eintragen</a></span></div></div>' : ''}
   ${doppelt.length ? `<div class="hint bad" style="margin-bottom:12px"><div><b>Nummer doppelt vergeben: ${esc(doppelt.join(', '))}</b><span>Das passiert, wenn auf zwei Geräten gleichzeitig ausgestellt wird. Stell Rechnungen nur auf einem Gerät aus und korrigiere eine der beiden.</span></div></div>` : ''}
-  ${uew.length ? `<h2 style="margin-top:0">Offene Überweisungen</h2><div class="scroll" style="margin-bottom:20px"><table class="stack" id="uewListe"><thead><tr><th>Name</th><th>Termin</th><th>Offen seit</th><th class="zahl">Betrag</th><th></th></tr></thead><tbody>${uew.map(o => `<tr><td data-l="Name"><a href="#akte/${o.personId}">${esc(name(pd(o.personId) || {}))}</a></td><td data-l="Termin">${esc(datumText(o.datum))}</td><td data-l="Offen seit">${seitText(tageSeit(o.datum))}</td><td data-l="Betrag" class="zahl">${esc(centZuEuro(o.betragCent))}</td><td><button type="button" class="btn sm" data-aktion="uewEingegangen" data-id="${o.satz.id}">Eingegangen</button></td></tr>`).join('')}<tr><td class="nurpc"><b>Summe</b></td><td></td><td></td><td data-l="Summe" class="zahl"><b>${esc(centZuEuro(uew.reduce((a, o) => a + o.betragCent, 0)))}</b></td><td></td></tr></tbody></table></div>` : ''}
+  ${uew.length ? `<h2 style="margin-top:0">Offene Überweisungen</h2><div class="scroll" style="margin-bottom:20px"><table class="liste" id="uewListe"><thead><tr><th>Name</th><th>Termin</th><th>Offen seit</th><th></th><th class="betrag">Betrag</th></tr></thead><tbody>${uew.map(o => `<tr><td class="titel"><a href="#akte/${o.personId}">${esc(name(pd(o.personId) || {}))}</a></td><td data-l="Termin">${esc(datumText(o.datum))}</td><td data-l="Offen seit">${seitText(tageSeit(o.datum))}</td><td class="knopf"><button type="button" class="btn sm" data-aktion="uewEingegangen" data-id="${o.satz.id}">Eingegangen</button></td><td class="betrag">${esc(centZuEuro(o.betragCent))}</td></tr>`).join('')}<tr class="summe"><td class="titel">Summe offen</td><td></td><td></td><td></td><td class="betrag">${esc(centZuEuro(uew.reduce((a, o) => a + o.betragCent, 0)))}</td></tr></tbody></table></div>` : ''}
   ${faellig.length ? `<h2 style="margin-top:0">Fällig</h2><div class="list" style="margin-bottom:20px">${faellig.map(v => { const x = aktuell(v); return `<div class="hint"><div><b>${esc(name(pd(x.personId) || {}))}: Sammelrechnung</b><span>Serie abgeschlossen, Verordnung vom ${esc(datumText(x.datum))}</span></div><button class="btn sm acc" type="button" data-aktion="rechnungNeu" data-typ="sammel" data-id="${v.id}">Erstellen</button></div>`; }).join('')}</div>` : ''}
   <div class="chips" style="margin-bottom:14px">${filter.map(([k, l]) => `<button type="button" class="chip ${rFilter === k ? 'on' : ''}" data-rfilter="${k}">${l}</button>`).join('')}</div>
   ${rechnungsTabelle(liste, alle.length ? 'Keine Rechnung in dieser Auswahl.' : 'Noch keine Rechnung. Belege entstehen in der Akte: bei einer Behandlung „Zahlungsbestätigung“ oder „Kleinbetragsrechnung“, bei einer Verordnung „Sammelrechnung“.')}`;
@@ -1682,7 +1686,7 @@ function kleinFreiDialog() {
 const PRAXIS_FELDER = [
   ['Praxis', [['name', 'Name'], ['beruf', 'Berufsbezeichnung'], ['adresse', 'Adresse', 'w'], ['ort', 'Ort für das Rechnungsdatum'], ['telefon', 'Telefon'], ['email', 'E-Mail', 'w']]],
   ['Bankverbindung', [['iban', 'IBAN', 'w'], ['bic', 'BIC'], ['bank', 'Bank']]],
-  ['Steuerhinweise', [['steuerMitVerordnung', 'Mit Verordnung', 'w'], ['steuerOhneVerordnung', 'Ohne Verordnung', 'w']]],
+  ['Steuerhinweise', [['steuerMitVerordnung', 'Mit Verordnung', 'w', 2], ['steuerOhneVerordnung', 'Ohne Verordnung', 'w', 2]]],
 ];
 const PREIS_FELDER = [['heilmassage', 'Heilmassage, Vorgabe mit Verordnung'], ['lymphdrainage', 'Lymphdrainage (Termintyp)'], ['entspannung', 'Entspannungsmassage'], ['team', 'Massage fürs Team']];
 
@@ -1692,7 +1696,7 @@ SEITEN.praxis = () => {
   const jahr = Number(heuteISO().slice(0, 4));
   return `<form id="praxisForm"><div class="spread"><div><h1>Praxis-Daten</h1><p class="sub">Alles, was auf jeder Rechnung gleich ist, an einer Stelle. Gilt für Entwürfe und künftige Rechnungen. Ausgestellte behalten ihre Angaben.${s ? ` Zuletzt geändert am ${esc(zeitText(geaendertAm(s)))}.` : ''}</p></div><button class="btn pri" type="submit">Speichern</button></div>
   <div class="form schmal">
-  ${PRAXIS_FELDER.map(([titel, felder]) => `<h3>${titel}</h3>${felder.map(([k, l, w]) => `<label class="${w || ''}">${l}<input name="${k}" value="${esc(pr[k])}"></label>`).join('')}`).join('')}
+  ${PRAXIS_FELDER.map(([titel, felder]) => `<h3>${titel}</h3>${felder.map(([k, l, w, zeilen]) => `<label class="${w || ''}">${l}${zeilen ? `<textarea name="${k}" rows="${zeilen}">${esc(pr[k])}</textarea>` : `<input name="${k}" value="${esc(pr[k])}">`}</label>`).join('')}`).join('')}
   <h3>Rechnungsnummern</h3>
   <label>Nächste Nummer ab<input name="nummerAb" value="${esc(pr.nummerAb)}" placeholder="${esc(naechsteNummer(D, jahr))}"></label>
   <p class="sample" style="align-self:end">Leer lassen, dann zählt das Tool einfach weiter. Mit z. B. ${jahr}-050 schließt du an bisherige Nummern an.</p>
@@ -1712,7 +1716,7 @@ async function praxisSpeichern(f) {
   const fd = new FormData(f);
   const alt = praxisSatz(D);
   const daten = { ...(alt ? aktuell(alt) : {}) };
-  for (const [, felder] of PRAXIS_FELDER) for (const [k] of felder) daten[k] = String(fd.get(k) || '').trim();
+  for (const [, felder] of PRAXIS_FELDER) for (const [k] of felder) daten[k] = String(fd.get(k) || '').replace(/\s*\n\s*/g, ' ').trim();
   const nummerAb = String(fd.get('nummerAb') || '').trim();
   if (nummerAb && !nummerTeile(nummerAb)) throw new Error('Die Nummer bitte im Format 2026-050 eintragen.');
   daten.nummerAb = nummerAb;
@@ -1747,12 +1751,12 @@ SEITEN.kassen = () => {
   <p style="font-size:20px;margin:0 0 8px"><b>10× Heilmassage 20 Min + 10× Bindegewebsmassage 20 Min</b></p>
   <p>ergibt <b>15,40 €</b> pro Termin. Bei Lymphödem: <b>Manuelle Lymphdrainage 45 Min</b> = 16,90 €.</p>
   <p class="sample">Auf der Verordnung müssen stehen: Anzahl, Bezeichnung, Dauer, Diagnose. Pro Verordnung höchstens zwei verschiedene Maßnahmen. Verschiedene Leistungen dürfen am selben Termin kombiniert werden, dieselbe zweimal nicht. Hausbesuch nur, wenn er verordnet ist, dann als Zuschlag pro Termin.</p></section>
-  <section class="card"><h2 style="margin-top:0">Bewilligung und Fristen</h2><div class="scroll"><table class="stack"><thead><tr><th>Kasse</th><th>Bewilligung</th><th>Beginn</th></tr></thead><tbody>
-  <tr><td data-l="Kasse">ÖGK</td><td data-l="Bewilligung">nein (bis mind. 30.6.2027)</td><td data-l="Beginn">Empfehlung binnen 30 Tagen</td></tr>
-  <tr><td data-l="Kasse">BVAEB</td><td data-l="Bewilligung">nein</td><td data-l="Beginn">binnen 1 Monat; Unterschrift der Patientin</td></tr>
-  <tr><td data-l="Kasse">SVS</td><td data-l="Bewilligung"><b>ja, vorher</b></td><td data-l="Beginn">binnen 3 Monaten ab Bewilligung</td></tr></tbody></table></div></section></div>
-  <h2>Zuschüsse pro Sitzung</h2><div class="scroll"><table class="stack"><thead><tr><th>Leistung</th>${KASSEN_SPALTEN.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>
-  ${t.map(z => `<tr><td data-l="Leistung"><b>${esc(z[0])}</b></td>${KASSEN_SPALTEN.map((k, i) => `<td data-l="${k}">${esc(z[i + 1])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  <section class="card"><h2 style="margin-top:0">Bewilligung und Fristen</h2><div class="scroll"><table class="liste"><thead><tr><th>Kasse</th><th>Bewilligung</th><th>Beginn</th></tr></thead><tbody>
+  <tr><td class="titel">ÖGK</td><td data-l="Bewilligung">nein (bis mind. 30.6.2027)</td><td data-l="Beginn">Empfehlung binnen 30 Tagen</td></tr>
+  <tr><td class="titel">BVAEB</td><td data-l="Bewilligung">nein</td><td data-l="Beginn">binnen 1 Monat; Unterschrift der Patientin</td></tr>
+  <tr><td class="titel">SVS</td><td data-l="Bewilligung"><b>ja, vorher</b></td><td data-l="Beginn">binnen 3 Monaten ab Bewilligung</td></tr></tbody></table></div></section></div>
+  <h2>Zuschüsse pro Sitzung</h2><div class="scroll"><table class="liste drei"><thead><tr><th>Leistung</th>${KASSEN_SPALTEN.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>
+  ${t.map(z => `<tr><td class="titel">${esc(z[0])}</td>${KASSEN_SPALTEN.map((k, i) => `<td data-l="${k}">${esc(z[i + 1])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
   <p class="sample">${pr.tarife ? 'Von dir geändert.' : 'Stand: ÖGK ab 1.1.2025 (2026 unverändert), BVAEB 2026, SVS ab 1.1.2026. Quelle: WKO „Heilmasseurzuschüsse nach Kassen 2026“. Die SVS-Lymphdrainage 50 Min gibt es nicht mehr.'}</p>
   <h2>Rechnungen übergeben</h2><div class="card"><p style="margin:0">Ausdrucken und übergeben. Die Patientin kann das Papier abfotografieren und in der Kassen-App hochladen. Nie unverschlüsselt per E-Mail, auch nicht mit Einverständnis.</p></div>
   <div class="row" style="margin-top:16px"><button class="btn" type="button" data-aktion="tarifeBearbeiten">Tarife bearbeiten</button></div>`;
@@ -2141,6 +2145,25 @@ function route() {
 let letzteSeite = '';
 let letzterHash = null;
 const AKTE_TABS = ['verlauf', 'verordnungen', 'rechnungen', 'anamnese', 'stamm'];
+// Am Handy ist die Reiterleiste eine Reihe zum Wischen: der offene Reiter rückt ins Bild,
+// an den Rändern zeigt ein Verlauf, dass es weitergeht.
+function navRaender() {
+  const n = $('nav');
+  n.classList.toggle('mehrlinks', n.scrollLeft > 2);
+  n.classList.toggle('mehrrechts', n.scrollLeft + n.clientWidth < n.scrollWidth - 2);
+}
+function navReiterZeigen() {
+  const n = $('nav'), a = $('nav a.on');
+  if (a && n.scrollWidth > n.clientWidth) {
+    const rand = 40;
+    if (a.offsetLeft - rand < n.scrollLeft) n.scrollLeft = a.offsetLeft - rand;
+    else if (a.offsetLeft + a.offsetWidth + rand > n.scrollLeft + n.clientWidth) n.scrollLeft = a.offsetLeft + a.offsetWidth + rand - n.clientWidth;
+  }
+  navRaender();
+}
+$('nav').addEventListener('scroll', navRaender, { passive: true });
+addEventListener('resize', navRaender);
+
 function zeigen(ausser = null) {
   entwuerfeFesthalten(ausser);
   const r = route();
@@ -2152,6 +2175,7 @@ function zeigen(ausser = null) {
   offenZeigen();
   const navSeite = r.seite === 'akte' || r.seite === 'behandlung' ? 'personen' : r.seite === 'rechnung' ? 'rechnungen' : r.seite;
   $$('nav a[data-nav]').forEach(x => x.classList.toggle('on', x.dataset.nav === navSeite));
+  navReiterZeigen();
   const el = $('#inhalt');
   try {
     if (r.seite === 'akte') el.innerHTML = SEITEN.akte(r.a);
