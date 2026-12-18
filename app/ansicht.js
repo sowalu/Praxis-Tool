@@ -1043,7 +1043,7 @@ function verlaufHtml(pid) {
     const beleg = belegNummer(D, s);
     const leistung = b.leistungen.join(' + ');
     const gewerbe = GEWERBE[gewerbeVon(b)];
-    const info = [leistung.toLowerCase().includes(gewerbe.toLowerCase()) ? '' : gewerbe, leistung, b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
+    const info = [leistung.toLowerCase().includes(gewerbe.toLowerCase()) ? '' : gewerbe, leistung, b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
     return `<details class="beh" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
     <div class="bbody"><div><div class="doc">${bereinigeDoku(b.doku) || '<span class="sample">Keine Doku.</span>'}</div>
     ${b.vermerk ? `<p class="sample">Vermerk für die Rechnung: ${esc(b.vermerk)}</p>` : ''}
@@ -1178,7 +1178,6 @@ SEITEN.behandlung = (pid, bid) => {
     leistungOhne: a && !a.verordnungId ? a.leistungen[0] : vorgabe.leistungOhne,
     zahlung: a ? zahlungArt(a.zahlung) : 'bankomat',
     eingegangen: !!(a && a.uewEingegangen),
-    dauer: String(a ? a.dauer ?? pr.dauerMin : pr.dauerMin),
     belegNr: a ? a.belegNr || '' : '',
     hausbesuch: a ? (a.hausbesuchCent != null ? centZuEuro(a.hausbesuchCent).replace(' €', '') : '') : hbMoeglich ? centZuEuro(pr.hausbesuchCent).replace(' €', '') : '',
     vermerk: a ? a.vermerk || '' : '',
@@ -1214,7 +1213,6 @@ SEITEN.behandlung = (pid, bid) => {
   <div class="bar" style="margin-top:12px">
   <div class="zeile"><label class="feld">Datum<input type="date" name="datum" required value="${esc(w.datum)}"></label>
   <div class="feld leistung" id="leistungBox"></div>
-  <label class="feld">Dauer<span class="mit"><input name="dauer" type="number" min="1" max="600" required value="${esc(w.dauer)}" class="kurz"> Min.</span></label>
   <label class="feld">Preis<span class="mit"><input name="preis" inputmode="decimal" required value="${esc(w.preis)}" aria-label="Preis in Euro" class="kurz"> €</span></label>
   ${hbMoeglich ? `<label class="feld">Hausbesuch<span class="mit"><input name="hausbesuch" inputmode="decimal" value="${esc(w.hausbesuch)}" aria-label="Hausbesuch in Euro" class="kurz"> €</span></label>` : ''}</div>
   <div class="zeile"><div class="feld"><span>Zahlung</span><span class="mit"><span class="seg" id="zahlung">${ZAHLUNGSARTEN.map(([z, , kurz]) => `<button type="button" data-z="${z}"${z === 'ueberweisung' ? ' title="Überweisung"' : ''}>${kurz}</button>`).join('')}</span>
@@ -1355,7 +1353,6 @@ function behandlungStand() {
     leistungOhne: form.leistungOhne,
     zahlung: form.zahlung,
     eingegangen: f.uewEingegangen.checked,
-    dauer: f.dauer.value.trim(),
     belegNr: f.belegNr.value,
     hausbesuch: f.hausbesuch ? f.hausbesuch.value.trim() : '',
     vermerk: f.vermerk.value,
@@ -1377,8 +1374,6 @@ function behandlungAusForm() {
   const datum = f.datum.value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Bitte ein Datum wählen.');
   const v = form.vId && form.aufVerordnung ? aktuell(nachId.get(form.vId)) : null;
-  const dauer = Number(f.dauer.value);
-  if (!Number.isInteger(dauer) || dauer < 1 || dauer > 600) throw new Error('Die Dauer muss eine ganze Zahl in Minuten sein (z. B. 50).');
   let hausbesuchCent = null;
   if (v && v.hausbesuch && f.hausbesuch && f.hausbesuch.value.trim()) {
     hausbesuchCent = euroZuCent(f.hausbesuch.value);
@@ -1392,7 +1387,6 @@ function behandlungAusForm() {
     preisCent,
     zahlung: zahlungArt(form.zahlung),
     ...(form.zahlung === 'ueberweisung' ? { uewEingegangen: f.uewEingegangen.checked } : {}),
-    dauer,
     belegNr: f.belegNr.value.trim(),
     hausbesuchCent,
     vermerk: f.vermerk.value.trim(),
@@ -1619,10 +1613,9 @@ function rechnungBearbeitenDialog(s, neu = false) {
   const sammel = r.typ === 'sammel';
   const p = inh.person || { name: '', adresse: '', geburtsdatum: '', svnr: '', kasse: '' };
   const v = inh.verordnung;
-  const zeile = (x = { datum: heuteISO(), text: '', dauer: '', zahlung: 'bankomat', beleg: '', betragCent: null, hausbesuchCent: null, vermerk: '' }) => `<div class="prow${sammel ? ' sammel' : ''}">
+  const zeile = (x = { datum: heuteISO(), text: '', zahlung: 'bankomat', beleg: '', betragCent: null, hausbesuchCent: null, vermerk: '' }) => `<div class="prow${sammel ? ' sammel' : ''}">
     <label>Datum<input type="date" name="p_datum" value="${esc(x.datum)}" required></label>
     ${sammel ? '' : `<label class="lang">Leistung<input name="p_text" value="${esc(x.text)}" required></label>`}
-    <label>Dauer (Min.)<input name="p_dauer" inputmode="numeric" value="${esc(x.dauer ?? '')}"></label>
     <label>Zahlung<select name="p_zahlung">${zahlungOptionen(x)}</select></label>
     ${sammel ? `<label>Beleg-Nr.<input name="p_beleg" value="${esc(x.beleg)}"></label>` : ''}
     <label>Betrag €<input name="p_betrag" inputmode="decimal" value="${esc(euroFeld(x.betragCent))}" required></label>
@@ -1641,15 +1634,14 @@ function rechnungBearbeitenDialog(s, neu = false) {
   </div>${dialogKnoepfe(neu ? 'Anlegen' : 'Übernehmen')}`, async f => {
     const fd = new FormData(f);
     const alle = k => fd.getAll(k).map(x => String(x).trim());
-    const datum = alle('p_datum'), text = alle('p_text'), dauer = alle('p_dauer'), zahlung = alle('p_zahlung'), beleg = alle('p_beleg'), betrag = alle('p_betrag'), hb = alle('p_hausbesuch'), vermerk = alle('p_vermerk');
+    const datum = alle('p_datum'), text = alle('p_text'), zahlung = alle('p_zahlung'), beleg = alle('p_beleg'), betrag = alle('p_betrag'), hb = alle('p_hausbesuch'), vermerk = alle('p_vermerk');
     const positionen = datum.map((d, i) => {
       const betragCent = euroZuCent(betrag[i]);
       if (betragCent == null) throw new Error(`Position ${i + 1}: Der Betrag ist keine gültige Zahl.`);
       const hausbesuchCent = hb[i] ? euroZuCent(hb[i]) : null;
       if (hb[i] && hausbesuchCent == null) throw new Error(`Position ${i + 1}: Der Hausbesuch ist keine gültige Zahl.`);
-      const dz = dauer[i] ? Number(dauer[i]) : null;
-      if (dauer[i] && !(Number.isInteger(dz) && dz > 0)) throw new Error(`Position ${i + 1}: Die Dauer muss eine ganze Zahl sein.`);
-      return { datum: d, text: sammel ? (v ? String(fd.get('v_leistung') || '') : '') : text[i], dauer: dz, ...zahlungAusWahl(zahlung[i]), beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, vermerk: vermerk[i] };
+      const alt = inh.positionen[i] || {};
+      return { datum: d, text: sammel ? (v ? String(fd.get('v_leistung') || '') : '') : text[i], lautVerordnung: alt.lautVerordnung || '', hinweis: alt.hinweis || '', dauer: null, ...zahlungAusWahl(zahlung[i]), beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, vermerk: vermerk[i] };
     });
     if (!positionen.length) throw new Error('Mindestens eine Position.');
     const nm = String(fd.get('name') || '').trim();
@@ -1674,7 +1666,6 @@ function kleinFreiDialog() {
   dialog(`<h2 style="margin-top:0">Neue Kleinbetragsrechnung</h2><p class="sample">Ohne Akte, z. B. für eine Einzelmassage. Mit Akte geht es schneller über die Behandlung im Verlauf.</p>
   <div class="form"><label>Datum<input type="date" name="datum" required value="${heuteISO()}"></label>
   <label>Leistung<input name="text" required list="leistungenOhne" value="${esc(LEISTUNGEN_OHNE_VERORDNUNG[0])}"></label>
-  <label>Dauer (Min.)<input name="dauer" type="number" min="1" max="600" value="${esc(pr.dauerMin)}"></label>
   <label>Betrag €<input name="betrag" inputmode="decimal" required value="${esc(euroFeld(pr.preise.entspannung))}"></label>
   <label>Zahlung<select name="zahlung">${zahlungOptionen({ zahlung: 'bankomat' })}</select></label>
   <label>Name (leer: ohne Namen)<input name="name"></label></div>
@@ -1683,11 +1674,10 @@ function kleinFreiDialog() {
     const betragCent = euroZuCent(fd.get('betrag'));
     if (betragCent == null) { toast('Der Betrag ist keine gültige Zahl.', true); return false; }
     const nm = String(fd.get('name') || '').trim();
-    const dauer = Number(fd.get('dauer')) || null;
     const datum = String(fd.get('datum'));
     await rechnungAnlegen({
       typ: 'klein', mitNamen: !!nm,
-      inhalt: { datum, praxis: praxisAuszug(pr), person: nm ? { name: nm, adresse: '', geburtsdatum: '', svnr: '', kasse: '' } : null, verordnung: null, behandlungNr: null, positionen: [{ datum, text: String(fd.get('text')).trim(), dauer, ...zahlungAusWahl(fd.get('zahlung')), beleg: '', betragCent, hausbesuchCent: null, vermerk: '' }], steuerhinweis: steuerhinweis(pr, false) },
+      inhalt: { datum, praxis: praxisAuszug(pr), person: nm ? { name: nm, adresse: '', geburtsdatum: '', svnr: '', kasse: '' } : null, verordnung: null, behandlungNr: null, positionen: [{ datum, text: String(fd.get('text')).trim(), dauer: null, ...zahlungAusWahl(fd.get('zahlung')), beleg: '', betragCent, hausbesuchCent: null, vermerk: '' }], steuerhinweis: steuerhinweis(pr, false) },
     });
   });
 }
@@ -1717,7 +1707,7 @@ SEITEN.praxis = () => {
   <label>Hausbesuch-Zuschlag (€)<input name="hausbesuch" inputmode="decimal" value="${esc(euroFeld(pr.hausbesuchCent))}"></label>
   <h3>Kalender</h3>
   <label>Termindauer (Min.)<input name="terminMin" type="number" min="5" max="600" value="${esc(pr.terminMin)}"></label>
-  <p class="sample" style="align-self:end">Vorgabe für neue Termine im Kalender, samt Puffer. Die freien Plätze werden damit gezählt. Auf Rechnungen steht die Behandlungsdauer.</p>
+  <p class="sample" style="align-self:end">Vorgabe für neue Termine im Kalender, samt Puffer. Die freien Plätze werden damit gezählt. Auf Zahlungsbestätigung und Sammelrechnung steht die Behandlungsdauer, aufgefüllt mit Heilmassage.</p>
   </div>
   <p class="sample">Die Kassen-Tarife änderst du im Reiter <a href="#kassen">Kassen-Info</a>.</p>
   <div class="save"><button class="btn pri" type="submit">Speichern</button></div></form>`;
