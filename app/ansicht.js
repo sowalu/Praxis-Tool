@@ -2032,18 +2032,18 @@ function verordnungDialog(pid, vid) {
   const alt = vid ? nachId.get(vid) : null;
   const v = alt ? aktuell(alt) : { kasse: pd(pid).kasse || 'ÖGK', datum: heuteISO(), leistungen: [{ wortlaut: '', anzahl: 10 }] };
   const vs = vorschlaege(D);
-  const zeile = (l = { wortlaut: '', anzahl: 10 }) => `<div class="lrow"><input name="wortlaut" list="wortlaute" value="${esc(l.wortlaut)}" placeholder="z. B. Heilmassage 20 Minuten" aria-label="Leistung, Wortlaut wie auf der Verordnung"><input name="anzahl" type="number" min="1" max="50" value="${esc(l.anzahl)}" aria-label="Anzahl"><button type="button" class="btn sm" data-weg aria-label="Zeile entfernen">×</button></div>`;
-  const f = dialog(`<div class="spread"><h2 style="margin:0">${alt ? 'Verordnung ändern' : 'Neue Verordnung'}</h2><a class="btn sm" href="#kassen" target="_blank" rel="noopener" style="text-decoration:none">Kassen-Info</a></div><p class="sample">für ${esc(name(pd(pid)))}</p>
-  <div class="form"><label>Kasse<select name="kasse">${KASSEN.map(k => `<option ${v.kasse === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
-  <label>Ausgestellt am<input name="datum" type="date" required value="${esc(v.datum || '')}"></label>
-  <label>Ärztin<input name="aerztin" list="aerztinnen" value="${esc(v.aerztin || '')}"></label>
-  <label>Diagnose<input name="diagnose" value="${esc(v.diagnose || '')}"></label>
-  <label id="bewBox">SVS bewilligt am<input name="bewilligtAm" type="date" value="${esc(v.bewilligtAm || '')}"></label>
-  <label class="check w"><input type="checkbox" name="hausbesuch" ${v.hausbesuch ? 'checked' : ''}> Hausbesuch verordnet</label>
-  <div class="w"><span class="sample">Leistungen genau wie auf der Verordnung, mit Anzahl</span><div id="zeilen" class="list" style="margin-top:4px">${(v.leistungen.length ? v.leistungen : [{ wortlaut: '', anzahl: 10 }]).map(zeile).join('')}</div><button type="button" class="btn sm" id="zeileDazu" style="margin-top:6px">+ Leistung</button></div>
-  <label class="w">Foto oder Scan<input name="foto" type="file" accept="image/*"></label>${v.foto ? '<p class="sample w">Ein Foto ist gespeichert. Ein neues ersetzt es.</p>' : ''}</div>
+  const zeile = (l = { wortlaut: '', anzahl: 10 }) => `<div class="lrow"><input name="wortlaut" list="wortlaute" value="${esc(l.wortlaut)}" placeholder="wie auf Verordnung" aria-label="Leistung, Wortlaut wie auf der Verordnung"><input name="anzahl" type="number" min="1" max="50" value="${esc(l.anzahl)}" aria-label="Anzahl"><button type="button" class="btn sm" data-weg aria-label="Zeile entfernen">×</button></div>`;
+  const f = dialog(`<h2 style="margin:0">${alt ? 'Verordnung ändern' : 'Neue Verordnung'}</h2><p class="sample" style="margin:0 0 12px">für ${esc(name(pd(pid)))}</p>
+  <div class="form vo-form"><label class="w"><span class="kopfzeile">Kasse<a href="#kassen" target="_blank" rel="noopener">Kassen-Info ↗</a></span><select name="kasse">${KASSEN.map(k => `<option ${v.kasse === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+  <div class="w zwei immer"><label>Ausgestellt am<input name="datum" type="date" required value="${esc(v.datum || '')}"></label>
+  <label id="bewBox">SVS bewilligt am<input name="bewilligtAm" type="date" value="${esc(v.bewilligtAm || '')}"></label></div>
+  <label class="w">Ärztin<input name="aerztin" list="aerztinnen" value="${esc(v.aerztin || '')}"></label>
+  <label class="w">Diagnose<input name="diagnose" value="${esc(v.diagnose || '')}"></label>
+  <label class="haken w"><input type="checkbox" name="hausbesuch" ${v.hausbesuch ? 'checked' : ''}> Hausbesuch verordnet</label>
+  <div class="w"><span class="kopfzeile">Leistungen<span>Anzahl</span></span><div id="zeilen" class="list" style="margin-top:4px">${(v.leistungen.length ? v.leistungen : [{ wortlaut: '', anzahl: 10 }]).map(zeile).join('')}</div><button type="button" class="btn sm" id="zeileDazu" style="margin-top:6px">+ Leistung</button></div>
+  <div class="w"><span class="kopfzeile">Foto oder Scan</span><label class="btn datei"><input name="foto" type="file" accept="image/*">Foto aufnehmen oder wählen</label> <span class="sample" id="fotoName">Noch keins gewählt</span></div>${v.foto ? '<p class="sample w">Ein Foto ist gespeichert. Ein neues ersetzt es.</p>' : ''}</div>
   <datalist id="aerztinnen">${vs.aerztinnen.map(x => `<option value="${esc(x)}">`).join('')}</datalist><datalist id="wortlaute">${vs.wortlaute.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
-  ${dialogKnoepfe(alt ? 'Speichern' : 'Verordnung anlegen')}`, async f => {
+  ${dialogKnoepfe(alt ? 'Speichern' : 'Anlegen')}`, async f => {
     const fd = new FormData(f);
     const w = fd.getAll('wortlaut').map(x => String(x).trim());
     const n = fd.getAll('anzahl').map(x => Math.floor(Number(x)));
@@ -2066,7 +2066,9 @@ function verordnungDialog(pid, vid) {
     toast(alt ? 'Verordnung geändert.' : 'Verordnung angelegt.');
     zeigen();
   });
-  const bew = () => { f.querySelector('#bewBox').hidden = f.kasse.value !== 'SVS'; };
+  // Das Feld bleibt stehen und ist nur bei SVS bedienbar, damit beim Wechsel der Kasse nichts springt.
+  const bew = () => { const an = f.kasse.value === 'SVS'; f.bewilligtAm.disabled = !an; f.querySelector('#bewBox').classList.toggle('aus', !an); };
+  f.foto.onchange = () => { f.querySelector('#fotoName').textContent = f.foto.files[0] ? f.foto.files[0].name : 'Noch keins gewählt'; };
   f.kasse.onchange = bew; bew();
   f.querySelector('#zeileDazu').onclick = () => f.querySelector('#zeilen').insertAdjacentHTML('beforeend', zeile());
   f.querySelector('#zeilen').onclick = e => { if (e.target.closest('[data-weg]') && f.querySelectorAll('#zeilen .lrow').length > 1) e.target.closest('.lrow').remove(); };
