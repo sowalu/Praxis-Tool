@@ -9,7 +9,7 @@
 // ändern sich nicht mehr; eine Korrektur ist eine neue Rechnung mit Verweis auf die alte.
 
 import { DAUER_VORGABE } from './kalender.js';
-import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, centZuEuro, textSicher as esc, STANDARDPREISE } from './daten.js';
+import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, centZuEuro, textSicher as esc, STANDARDPREISE, testpersonen } from './daten.js';
 
 export const TYPEN = {
   zahlung: 'Zahlungsbestätigung',
@@ -69,6 +69,23 @@ export function nummerTeile(n) {
 }
 
 export const nummerFormat = (jahr, lfd) => `${jahr}-${String(lfd).padStart(3, '0')}`;
+
+// Belege von Testpersonen haben eine eigene Reihe: TEST-001, TEST-002 …, über alle Jahre.
+const TESTNUMMER = /^TEST-(\d{1,6})$/;
+export function naechsteTestNummer(datensaetze) {
+  let max = 0;
+  for (const s of ausgestellte(datensaetze)) { const m = TESTNUMMER.exec(String(aktuell(s).nummer || '')); if (m) max = Math.max(max, Number(m[1])); }
+  return `TEST-${String(max + 1).padStart(3, '0')}`;
+}
+
+// Ein Beleg einer Testperson zählt in keiner Geld-Auswertung.
+export const istTestbeleg = r => !!(r && r.inhalt && r.inhalt.test);
+
+// Behandlungen, die für Geld zählen: gültig und nicht von einer Testperson.
+export function geldBehandlungen(datensaetze) {
+  const t = testpersonen(datensaetze);
+  return gueltig(datensaetze, 'behandlung').filter(s => !t.has(aktuell(s).personId));
+}
 
 const ausgestellte = datensaetze => datensaetze.filter(s => s.art === 'rechnung' && aktuell(s).status === 'ausgestellt');
 
@@ -236,7 +253,7 @@ export function inhaltBilden(datensaetze, r, datum) {
   const p = r.personId && satz(r.personId) ? aktuell(satz(r.personId)) : null;
   const vSatz = r.verordnungId ? satz(r.verordnungId) : null;
   const v = vSatz ? aktuell(vSatz) : null;
-  const basis = { datum, praxis: praxisAuszug(praxis), person: null, verordnung: null, behandlungNr: null, positionen: [], steuerhinweis: '' };
+  const basis = { datum, praxis: praxisAuszug(praxis), person: null, verordnung: null, behandlungNr: null, positionen: [], steuerhinweis: '', ...(p && p.test === true ? { test: true } : {}) };
 
   if (r.typ === 'sammel') {
     const bs = vSatz ? behandlungenZu(datensaetze, vSatz.id).sort(datumSortiert) : [];
@@ -277,13 +294,13 @@ export const WARNUNG_AB_PROZENT = 90;
 export function umsatzGewerblich(datensaetze, jahr) {
   const imJahr = d => String(d || '').slice(0, 4) === String(jahr);
   let cent = 0;
-  for (const s of gueltig(datensaetze, 'behandlung')) {
+  for (const s of geldBehandlungen(datensaetze)) {
     const b = aktuell(s);
     if (gewerbeVon(b) === 'gewerblich' && imJahr(b.datum)) cent += positionSumme({ betragCent: b.preisCent, hausbesuchCent: b.hausbesuchCent });
   }
   for (const s of gueltig(datensaetze, 'rechnung')) {
     const r = aktuell(s);
-    if (r.typ !== 'klein' || r.status !== 'ausgestellt' || (r.behandlungIds || []).length || !r.inhalt || ersetztDurch(datensaetze, s.id)) continue;
+    if (r.typ !== 'klein' || r.status !== 'ausgestellt' || (r.behandlungIds || []).length || !r.inhalt || istTestbeleg(r) || ersetztDurch(datensaetze, s.id)) continue;
     if (imJahr(r.inhalt.datum)) cent += summeCent(r.inhalt);
   }
   return cent;
@@ -305,7 +322,9 @@ export function ausstellen(datensaetze, r, heute) {
   if (!r.inhalt) inhalt.datum = heute;
   const jahr = Number(String(inhalt.datum).slice(0, 4));
   if (!(jahr > 2000)) throw new Error('Das Rechnungsdatum fehlt.');
-  const nummer = naechsteNummer(datensaetze, jahr, praxisDaten(datensaetze).nummerAb);
+  // Ob Testbeleg, entscheidet das Häkchen der Akte beim Ausstellen.
+  if (r.personId && testpersonen(datensaetze).has(r.personId)) inhalt.test = true; else delete inhalt.test;
+  const nummer = inhalt.test ? naechsteTestNummer(datensaetze) : naechsteNummer(datensaetze, jahr, praxisDaten(datensaetze).nummerAb);
   const behandlungIds = inhalt.behandlungIds || r.behandlungIds || [];
   return { ...r, status: 'ausgestellt', nummer, ausgestelltAm: heute, inhalt, behandlungIds };
 }
@@ -389,6 +408,7 @@ export function papierHtml(r, inhalt) {
   const pr = inhalt.praxis;
   const nr = r.status === 'ausgestellt' ? esc(r.nummer) : '<span class="ohnenr">(wird beim Ausstellen vergeben)</span>';
   const kopfOrt = `${esc(pr.ort)}${pr.ort ? ', ' : ''}${datumText(inhalt.datum)}`;
+  const test = inhalt.test ? '<p class="testbeleg">Testbeleg, nicht gültig</p>' : '';
   const berichtigt = r.berichtigt ? `<p class="hinweis"><b>Berichtigte Rechnung.</b> Ersetzt die Rechnung Nr. ${esc(r.berichtigt.altNummer)} vom ${datumText(r.berichtigt.altDatum)}.${r.berichtigt.grund ? ` Grund: ${esc(r.berichtigt.grund)}` : ''}</p>` : '';
   const summe = summeCent(inhalt);
   const p = inhalt.person;
@@ -400,7 +420,7 @@ export function papierHtml(r, inhalt) {
     const mitDauer = inhalt.positionen.some(x => x.dauer);
     const sp = 5 + (hb ? 1 : 0) + (mitDauer ? 1 : 0);
     const reihen = inhalt.positionen.map((x, i) => `<tr><td>${i + 1}</td><td>${datumText(x.datum)}</td>${mitDauer ? `<td>${x.dauer ? esc(x.dauer) + ' Min.' : ''}</td>` : ''}<td>${zahlungKurz(x.zahlung)}</td><td>${esc(x.beleg)}</td>${hb ? `<td class="r">${x.hausbesuchCent ? euro(x.hausbesuchCent) : ''}</td>` : ''}<td class="r">${euro(positionSumme(x))}</td></tr>${v && x.text && x.text !== v.leistung ? `<tr class="vm"><td></td><td colspan="${sp - 1}">${esc(x.text)}</td></tr>` : ''}${x.vermerk ? `<tr class="vm"><td></td><td colspan="${sp - 1}">${esc(x.vermerk)}</td></tr>` : ''}`).join('');
-    return `<article class="paper a4">${briefkopf(pr)}${berichtigt}
+    return `<article class="paper a4">${briefkopf(pr)}${test}${berichtigt}
   <div class="kopf"><p class="titel">Honorarnote Nr. ${nr}</p>${kopfOrt}</div>
   <div class="two"><div><b>Patientin</b><br>${zeilen(p && [p.name, p.geburtsdatum && `geb. ${datumText(p.geburtsdatum)}`].filter(Boolean).join(', '), p?.adresse, p && [p.svnr && `SV-Nr. ${p.svnr}`, p.kasse].filter(Boolean).join(' · '))}</div>
   <div>${v ? `<b>Ärztliche Verordnung</b> vom ${datumText(v.datum)}<br>${zeilen(v.aerztin, v.diagnose && `Diagnose: ${v.diagnose}`)}` : ''}</div></div>
@@ -417,7 +437,7 @@ export function papierHtml(r, inhalt) {
   const x0 = inhalt.positionen[0];
   const zahlsatz = !x0 ? '' : bezahlt(x0) ? `Bezahlt: ${zahlungKurz(x0.zahlung)}. Betrag dankend erhalten.` : 'Zahlung per Überweisung auf das unten angegebene Konto erbeten.';
   const fuer = p ? `<p class="fuer"><b>${esc(p.name)}</b>${v && r.typ === 'zahlung' ? `<br><span class="klein">${inhalt.behandlungNr ? `Behandlung ${inhalt.behandlungNr} von ${v.anzahl} laut ` : 'Laut '}Verordnung vom ${datumText(v.datum)}</span>` : ''}</p>` : '';
-  return `<article class="paper bon">${briefkopf(pr)}${berichtigt}
+  return `<article class="paper bon">${briefkopf(pr)}${test}${berichtigt}
   <p class="titel">${titel}</p><p class="klein nrzeile">Nr. ${nr} · ${kopfOrt}</p>
   ${fuer}
   <table><tbody>${reihen}<tr class="tot"><td>Summe</td><td class="r">${euro(summe)}</td></tr></tbody></table>

@@ -7,7 +7,7 @@
 
 import { aktuell, gueltig, gewerbeVon } from './daten.js';
 import { MONATE } from './kalender.js';
-import { praxisDaten, belegNummer, ersetztDurch, summeCent, umsatzGewerblich, grenzeStand, zahlungArt, offeneUeberweisungen } from './rechnung.js';
+import { praxisDaten, geldBehandlungen, istTestbeleg, belegNummer, ersetztDurch, summeCent, umsatzGewerblich, grenzeStand, zahlungArt, offeneUeberweisungen } from './rechnung.js';
 
 // ---------- Kategorien und Kennzahlen ----------
 // Kennzahlen laut Formular E1a des Finanzministeriums (Fassung 2025).
@@ -79,10 +79,11 @@ export function letzteAusgabe(datensaetze, k) {
 // Behandlungen: bar und Bankomat am Behandlungstag, Überweisung am Tag des Eingangs (fehlt er, am
 // Behandlungstag), offene Überweisungen noch gar nicht. Kleinbetragsrechnungen ohne Behandlung am
 // Rechnungsdatum (ausgestellt, nicht berichtigt). Belege zu Behandlungen zählen über die Behandlung.
+// Testpersonen und ihre Belege zählen nicht.
 
 export function einnahmen(datensaetze) {
   const liste = [];
-  for (const s of gueltig(datensaetze, 'behandlung')) {
+  for (const s of geldBehandlungen(datensaetze)) {
     const b = aktuell(s);
     const ueberweisung = zahlungArt(b.zahlung) === 'ueberweisung';
     if (ueberweisung && !b.uewEingegangen) continue;
@@ -95,7 +96,7 @@ export function einnahmen(datensaetze) {
   }
   for (const s of gueltig(datensaetze, 'rechnung')) {
     const r = aktuell(s);
-    if (r.typ !== 'klein' || r.status !== 'ausgestellt' || (r.behandlungIds || []).length || !r.inhalt || ersetztDurch(datensaetze, s.id)) continue;
+    if (r.typ !== 'klein' || r.status !== 'ausgestellt' || (r.behandlungIds || []).length || !r.inhalt || istTestbeleg(r) || ersetztDurch(datensaetze, s.id)) continue;
     const p = r.inhalt.positionen[0] || {};
     liste.push({
       id: s.id, quelle: 'klein', datum: r.inhalt.datum, gewerbe: 'gewerblich', zahlung: zahlungArt(p.zahlung), beleg: r.nummer || '',
@@ -121,7 +122,7 @@ export function jahre(datensaetze, heute) {
 export function mieteVorschlag(datensaetze, monat) {
   const pr = praxisDaten(datensaetze);
   let basisCent = 0;
-  for (const s of gueltig(datensaetze, 'behandlung')) {
+  for (const s of geldBehandlungen(datensaetze)) {
     const b = aktuell(s);
     if (monatVon(b.datum) === monat && !(Number(b.hausbesuchCent) > 0)) basisCent += Number(b.preisCent) || 0;
   }

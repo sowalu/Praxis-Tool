@@ -2,7 +2,7 @@
 // dazu Buchen, Verschieben und Absagen. Beim Buchen gehen nur Name, Telefon, E-Mail,
 // Termintyp und Zeit an Cal.com.
 
-import { neuerDatensatz, neueFassung, aktuell, jetzt, personZuTermin } from './daten.js';
+import { neuerDatensatz, neueFassung, aktuell, jetzt, personZuTermin, istGeloescht } from './daten.js';
 
 export const CAL_BASIS = 'https://api.cal.com/v2';
 const VERSION_BUCHUNGEN = '2024-08-13';
@@ -170,6 +170,7 @@ const CAL_FELDER = ['datum', 'uhrzeit', 'dauerMin', 'name', 'email', 'telefon', 
 // Gleicht Buchungen mit den Terminen im Tool ab. Gibt nur neue oder geänderte Datensätze zurück.
 // Eine händische Zuordnung und ein nur im Tool abgesagter Termin bleiben erhalten.
 // Termine ohne Akte werden bei jedem Abgleich neu zugeordnet, falls die Akte inzwischen da ist.
+// datensaetze enthält auch die Löschvermerke.
 export function abgleichen(datensaetze, buchungen, typen = new Map(), zeit = jetzt()) {
   const nachUid = new Map(datensaetze.filter(s => s.art === 'termin' && aktuell(s).calUid).map(s => [aktuell(s).calUid, s]));
   const aenderungen = [];
@@ -177,6 +178,8 @@ export function abgleichen(datensaetze, buchungen, typen = new Map(), zeit = jet
   for (const b of buchungen) {
     const cal = buchungZuTermin(b, typen);
     const alt = nachUid.get(cal.calUid);
+    // Ein gelöschter Termin (Löschvermerk mit Buchungsnummer) kommt nicht zurück.
+    if (alt && istGeloescht(alt)) continue;
     if (!alt) {
       if (cal.calAbgesagt) continue;
       const t = { ...cal, quelle: 'cal.com', personId: personZuTermin(datensaetze, cal), zuordnungHaendisch: false, imToolAbgesagt: false, storniert: false };
