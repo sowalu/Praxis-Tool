@@ -294,8 +294,8 @@ nav,.noprint,.offenleiste,.toast,dialog{display:none!important}
 }
 /* Rechnungen: Bearbeiten */
 dialog.breit{max-width:980px}
-.prow{display:grid;grid-template-columns:150px minmax(0,1fr) 90px 120px 100px 100px minmax(0,1fr);gap:8px;align-items:end;padding:8px;background:var(--pane);border-radius:10px}
-.prow.sammel{grid-template-columns:150px 90px 120px 110px 100px 100px minmax(0,1fr) 44px}
+.prow{display:grid;grid-template-columns:150px minmax(0,1fr) 120px 100px 100px minmax(0,1fr);gap:8px;align-items:end;padding:8px;background:var(--pane);border-radius:10px}
+.prow.sammel{grid-template-columns:150px 120px 110px 100px 100px minmax(0,1fr) 44px}
 .prow label{font-size:13px}
 @media(max-width:900px){.prow,.prow.sammel{grid-template-columns:1fr 1fr}.prow .lang{grid-column:1/-1}}
 .tarifedit input{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg)}
