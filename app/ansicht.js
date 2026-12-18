@@ -1,7 +1,7 @@
 // Oberfläche des Praxis-Tools.
 
 import {
-  neuerDatensatz, neueFassung, aktuell, kopie, jetzt, geaendertAm, angelegtAm, wurdeGeaendert,
+  neuerDatensatz, neueFassung, neueId, aktuell, kopie, jetzt, geaendertAm, angelegtAm, wurdeGeaendert,
   gueltig, zaehler, laufendeVerordnung, verordnungsText, leistungenLautVerordnung,
   LEISTUNGEN_OHNE_VERORDNUNG, KASSEN, vorschlaege,
   euroZuCent, centZuEuro, bereinigeDoku, textSicher as esc, dokuAlsText,
@@ -53,15 +53,17 @@ async function speichern(saetze) {
 }
 
 // ---------- Entwürfe ----------
-// Angefangene Eingaben (Behandlung, Stammdaten, Erstanamnese) werden laufend im Browser abgelegt,
+// Angefangene Eingaben (Behandlung, Stammdaten, Erstanamnese, neue Akte) werden laufend im Browser abgelegt,
 // damit ein Seitenwechsel nichts verliert. Erst „Speichern“ macht daraus einen Eintrag.
 // Ein Entwurf entsteht nur, wenn sich die Eingaben vom gespeicherten Stand unterscheiden.
 
 const entwuerfe = new Map();
-const ENTWURF_TITEL = { behandlung: 'Behandlung', stamm: 'Stammdaten', anamnese: 'Erstanamnese' };
+const ENTWURF_TITEL = { behandlung: 'Behandlung', stamm: 'Stammdaten', anamnese: 'Erstanamnese', neueAkte: 'Neue Akte' };
 const entwurfSchluessel = (art, pid, bid) => [art, pid, bid].filter(Boolean).join('/');
 let entwurfKette = Promise.resolve();
 let entwurfUhr;
+// Das offene Fenster „Neue Akte“, falls eins offen ist: { schluessel, festhalten }.
+let neueAkte = null;
 
 function entwurfAblegen(schluessel, entwurf) {
   const alt = entwuerfe.get(schluessel);
@@ -76,6 +78,7 @@ function entwurfAblegen(schluessel, entwurf) {
 // wenn nichts mehr vom gespeicherten Stand abweicht). „ausser“ wird übersprungen.
 function entwuerfeFesthalten(ausser = null) {
   clearTimeout(entwurfUhr);
+  if (neueAkte && neueAkte.schluessel !== ausser) neueAkte.festhalten();
   const ablegen = (k, art, pid, bid, werte, grund) => {
     if (k === ausser) return;
     entwurfAblegen(k, JSON.stringify(werte.vergleich) === JSON.stringify(grund) ? null : { schluessel: k, art, pid, bid: bid || null, werte: werte.roh, zeit: jetzt() });
@@ -99,7 +102,7 @@ function entwuerfeFesthalten(ausser = null) {
 
 const entwurfBald = () => { clearTimeout(entwurfUhr); entwurfUhr = setTimeout(() => entwuerfeFesthalten(), 400); };
 for (const ev of ['input', 'change', 'click', 'pointerup']) {
-  document.addEventListener(ev, e => { if (e.target.closest?.('#behForm, #stammForm, #anamneseForm')) entwurfBald(); });
+  document.addEventListener(ev, e => { if (e.target.closest?.('#behForm, #stammForm, #anamneseForm, #personForm')) entwurfBald(); });
 }
 addEventListener('pagehide', () => entwuerfeFesthalten());
 document.addEventListener('visibilitychange', () => { if (document.hidden) entwuerfeFesthalten(); });
@@ -125,9 +128,10 @@ const gewaehltesFoto = f => (f.fotoKamera && f.fotoKamera.files[0]) || (f.foto &
 const entwurfHinweis = (e, zusatz = '') => `<div class="hint entwurf"><div><b>Noch nicht gespeichert</b><span>Angefangen, zuletzt geändert ${esc(zeitKurz(e.zeit))}. Gilt erst nach dem Speichern.${zusatz}</span></div><button type="button" class="btn sm" data-aktion="entwurfVerwerfen" data-k="${esc(e.schluessel)}">Entwurf verwerfen</button></div>`;
 
 function offenZeigen() {
-  const liste = [...entwuerfe.values()].filter(e => pd(e.pid)).sort((a, b) => b.zeit.localeCompare(a.zeit));
+  const liste = [...entwuerfe.values()].filter(e => e.art === 'neueAkte' || pd(e.pid)).sort((a, b) => b.zeit.localeCompare(a.zeit));
   const hier = location.hash;
   const links = liste.map(e => {
+    if (e.art === 'neueAkte') return `<a href="#" data-offen data-neu="${esc(e.schluessel)}"><span>${esc(name(e.werte))}</span><small>${ENTWURF_TITEL.neueAkte}, ${esc(zeitKurz(e.zeit))}</small></a>`;
     const ziel = e.art === 'behandlung' ? `#behandlung/${e.pid}${e.bid ? '/' + e.bid : ''}` : `#akte/${e.pid}/${e.art}`;
     const b = e.bid ? nachId.get(e.bid) : null;
     const was = b ? `Behandlung vom ${datumText(aktuell(b).datum)}` : ENTWURF_TITEL[e.art];
@@ -197,11 +201,22 @@ const vorschau = striche => `<div class="thumb">${figurSvg(striche, 'v')}${figur
 
 // ---------- Dialog ----------
 
-function dialog(html, beiAbsenden) {
+// „Abbrechen“ ist kein Absende-Knopf, damit Enter in einem Feld immer den Hauptknopf auslöst.
+// beiAbbrechen darf mit false das Schließen verhindern.
+function dialog(html, beiAbsenden, { beiAbbrechen } = {}) {
   const d = $('#dlg');
   d.className = '';
   d.innerHTML = `<form method="dialog" class="dl">${html}</form>`;
   const f = d.querySelector('form');
+  f.querySelectorAll('button[value=abbrechen]').forEach(b => {
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      try {
+        if (beiAbbrechen && (await beiAbbrechen(f)) === false) return;
+        d.close('abbrechen');
+      } catch (err) { zeigeFehler(err); }
+    });
+  });
   f.onsubmit = async e => {
     if (e.submitter && e.submitter.value === 'abbrechen') return;
     e.preventDefault();
@@ -2015,17 +2030,51 @@ function ladenBestaetigen(p, zusammen, bericht) {
 
 // ---------- Dialoge für Einträge ----------
 
-function personDialog(vorgabe = {}, nachher) {
+// Neue Akte. Was eingetragen ist, bleibt als Entwurf, auch wenn das Fenster anders als mit
+// „Anlegen“ oder „Abbrechen“ zugeht. Aus einem Termin gemerkt wird auch der Termin, damit er
+// nach dem Anlegen der Akte zugeordnet wird.
+function personDialog(vorgabe = {}, terminId = null, schluessel = null) {
+  if (neueAkte) neueAkte.festhalten();
   const start = { kasse: 'ÖGK', ...vorgabe };
-  dialog(`<h2 style="margin-top:0">Neue Akte</h2><div class="form">${stammFelder(start)}</div>${dialogKnoepfe('Anlegen')}`, async f => {
+  const k = schluessel || `neueAkte/${neueId()}`;
+  const e = entwuerfe.get(k);
+  const grund = stammGrund(start);
+  let erledigt = false;
+  const geaendert = f => JSON.stringify(stammAusForm(f)) !== JSON.stringify(grund);
+  const hinweis = e ? `<div class="hint entwurf"><div><b>Noch nicht gespeichert</b><span>Angefangen, zuletzt geändert ${esc(zeitKurz(e.zeit))}. „Abbrechen“ verwirft den Entwurf.</span></div></div>` : '';
+  const f = dialog(`<h2 style="margin-top:0">Neue Akte</h2>${hinweis}<div class="form">${stammFelder(e ? { ...start, ...e.werte } : start)}</div>${dialogKnoepfe('Anlegen')}`, async f => {
     const p = stammAusForm(f);
     const doppelt = personen().find(s => { const x = aktuell(s); return x.vorname.toLowerCase() === p.vorname.toLowerCase() && x.nachname.toLowerCase() === p.nachname.toLowerCase() && (x.geburtsdatum || '') === (p.geburtsdatum || ''); });
     if (doppelt && !await frage({ titel: 'Zweite Akte anlegen?', text: `${name(p)} gibt es schon.`, ja: 'Zweite Akte anlegen' })) return false;
     const s = neuerDatensatz('person', p);
-    await speichern([s]);
+    erledigt = true;
+    try { await speichern([s]); } catch (err) { erledigt = false; throw err; }
+    entwurfAblegen(k, null);
+    if (neueAkte && neueAkte.schluessel === k) neueAkte = null;
     toast('Akte angelegt.');
-    if (nachher) await nachher(s); else location.hash = `#akte/${s.id}`;
+    const termin = terminId ? nachId.get(terminId) : null;
+    if (termin) {
+      await speichern([neueFassung(termin, { ...aktuell(termin), personId: s.id, zuordnungHaendisch: true })]);
+      location.hash = `#behandlung/${s.id}`;
+    } else location.hash = `#akte/${s.id}`;
+  }, {
+    beiAbbrechen: async f => {
+      if (geaendert(f) && !await frage({ titel: 'Neue Akte verwerfen?', text: 'Deine Eingaben zu dieser Akte gehen verloren.', ja: 'Verwerfen', gefahr: true })) return false;
+      erledigt = true;
+      entwurfAblegen(k, null);
+      if (neueAkte && neueAkte.schluessel === k) neueAkte = null;
+    },
   });
+  f.id = 'personForm';
+  const festhalten = () => {
+    if (erledigt || !f.isConnected) return;
+    entwurfAblegen(k, geaendert(f) ? { schluessel: k, art: 'neueAkte', pid: null, bid: null, werte: stammAusForm(f, true), vorgabe: start, terminId, zeit: jetzt() } : null);
+  };
+  neueAkte = { schluessel: k, festhalten };
+  $('#dlg').addEventListener('close', () => {
+    festhalten();
+    if (neueAkte && neueAkte.schluessel === k) neueAkte = null;
+  }, { once: true });
 }
 
 async function fotoVerkleinern(datei, max = 1600) {
@@ -2109,10 +2158,7 @@ function terminZuordnenDialog(s) {
   if (loesen) loesen.onclick = async () => { try { $('#dlg').close(); await zuordnen(s, null); } catch (err) { zeigeFehler(err); } };
   f.querySelector('#neueAusTermin').onclick = () => {
     const [vorname, ...rest] = (t.name || '').trim().split(/\s+/);
-    setTimeout(() => personDialog({ vorname, nachname: rest.join(' '), email: t.email || '', telefon: t.telefon || '', kasse: kasseVorgabe(t.leistung) }, async p => {
-      await speichern([neueFassung(nachId.get(s.id), { ...aktuell(nachId.get(s.id)), personId: p.id, zuordnungHaendisch: true })]);
-      location.hash = `#behandlung/${p.id}`;
-    }), 0);
+    setTimeout(() => personDialog({ vorname, nachname: rest.join(' '), email: t.email || '', telefon: t.telefon || '', kasse: kasseVorgabe(t.leistung) }, s.id), 0);
   };
 }
 
@@ -2205,6 +2251,12 @@ document.addEventListener('click', async e => {
   const info = e.target.closest('[data-info]');
   if (info) { const t = document.getElementById(info.dataset.info); t.hidden = !t.hidden; info.classList.toggle('on', !t.hidden); info.setAttribute('aria-expanded', !t.hidden); return; }
   const offen = e.target.closest('[data-offen]');
+  if (offen && offen.dataset.neu) {
+    e.preventDefault();
+    const en = entwuerfe.get(offen.dataset.neu);
+    if (en) personDialog(en.vorgabe || {}, en.terminId || null, en.schluessel);
+    return;
+  }
   if (offen) {
     const ziel = offen.getAttribute('href');
     const [seite, , t] = ziel.slice(1).split('/');
@@ -2383,7 +2435,7 @@ async function start() {
     zeigeFehler(err);
     return;
   }
-  for (const [k, e] of entwuerfe) if (!nachId.get(e.pid)) entwurfAblegen(k, null);
+  for (const [k, e] of entwuerfe) if (e.art !== 'neueAkte' && !nachId.get(e.pid)) entwurfAblegen(k, null);
   fussZeigen();
   zeigen();
   calAbholen();
