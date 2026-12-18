@@ -103,9 +103,93 @@ function stabil(x) {
   return JSON.stringify(x);
 }
 
+// ---------- Löschen ----------
+// Ein gelöschter Eintrag bleibt als Löschvermerk: eine jüngere Fassung ohne Inhalt, nur mit der Akte,
+// zu der er gehörte (und bei Cal.com-Terminen der Buchungsnummer). So kommt er beim Zusammenführen
+// mit einer älteren Sicherung nicht zurück. Zurückgeholt wird nur auf ausdrücklichen Wunsch.
+
+export const istGeloescht = satz => aktuell(satz).geloescht === true;
+export const ohneGeloeschte = datensaetze => datensaetze.filter(s => !istGeloescht(s));
+
+export function loeschvermerk(satz, personId, zeit = jetzt()) {
+  const a = aktuell(satz);
+  return neueFassung(satz, { geloescht: true, personId, ...(a.calUid ? { calUid: a.calUid } : {}) }, zeit);
+}
+
+const plusJahre = (iso, n) => `${Number(iso.slice(0, 4)) + n}${iso.slice(4, 10)}`;
+
+// Bis wann eine Akte aufzuheben ist: zehn Jahre ab der letzten Heilmassage (Behandlung auf Verordnung),
+// sieben Jahre ab Ende des Jahres der letzten ausgestellten Rechnung. Das spätere Datum zählt.
+// bis ist null, wenn nichts davon vorkommt.
+export function aufbewahrenBis(datensaetze, personId) {
+  const hm = gueltig(datensaetze, 'behandlung').map(aktuell)
+    .filter(b => b.personId === personId && gewerbeVon(b) === 'heilmassage' && b.datum)
+    .map(b => b.datum.slice(0, 10)).sort().pop() || null;
+  const rj = datensaetze.filter(s => s.art === 'rechnung' && !istGeloescht(s)).map(aktuell)
+    .filter(r => r.personId === personId && r.status === 'ausgestellt')
+    .map(r => Number(String(r.ausgestelltAm || r.inhalt?.datum || '').slice(0, 4))).filter(Boolean)
+    .reduce((m, j) => Math.max(m, j), 0) || null;
+  const heilmassage = hm ? { datum: hm, bis: plusJahre(hm, 10) } : null;
+  const rechnung = rj ? { jahr: rj, bis: `${rj + 7}-12-31` } : null;
+  const bis = [heilmassage?.bis, rechnung?.bis].filter(Boolean).sort().pop() || null;
+  return { bis, heilmassage, rechnung };
+}
+
+// Was beim Löschen einer Akte geschieht. Gelöscht werden Stammdaten, Erstanamnese, Verordnungen,
+// Behandlungen (auch stornierte), Termine bis heute und Rechnungsentwürfe. Ausgestellte Rechnungen
+// bleiben (Aufbewahrung), kommende Termine bleiben ohne Akte.
+// Gibt die zu speichernden Datensätze und eine Übersicht zurück.
+export function akteLoeschen(datensaetze, personId, heute, zeit = jetzt()) {
+  const saetze = [];
+  const anzahl = { verordnung: 0, behandlung: 0, anamnese: 0, termin: 0, rechnungsentwurf: 0, rechnungBleibt: 0, terminBleibt: 0 };
+  for (const s of datensaetze) {
+    if (istGeloescht(s)) continue;
+    const a = aktuell(s);
+    if (s.id === personId && s.art === 'person') { saetze.push(loeschvermerk(s, personId, zeit)); continue; }
+    if (a.personId !== personId) continue;
+    if (s.art === 'rechnung') {
+      if (a.status === 'ausgestellt') { anzahl.rechnungBleibt++; continue; }
+      anzahl.rechnungsentwurf++;
+    } else if (s.art === 'termin' && String(a.datum || '') > heute) {
+      if (!a.storniert) anzahl.terminBleibt++;
+      saetze.push(neueFassung(s, { ...a, personId: null, zuordnungHaendisch: true }, zeit));
+      continue;
+    } else if (s.art in anzahl) anzahl[s.art]++;
+    saetze.push(loeschvermerk(s, personId, zeit));
+  }
+  return { saetze, anzahl };
+}
+
+// Akten, die hier gelöscht sind und in einer Sicherung noch Inhalt haben. Je Akte der Name aus der
+// Sicherung und die Einträge, die sich zurückholen lassen.
+export function geloeschteInSicherung(bestand, sicherung) {
+  const hier = new Map(bestand.map(s => [s.id, s]));
+  const akten = new Map();
+  for (const s of sicherung) {
+    const h = hier.get(s.id);
+    if (!h || !istGeloescht(h) || istGeloescht(s)) continue;
+    const pid = aktuell(h).personId || null;
+    if (!akten.has(pid)) akten.set(pid, { personId: pid, name: '', ids: [] });
+    akten.get(pid).ids.push(s.id);
+    if (s.art === 'person') { const p = aktuell(s); akten.get(pid).name = `${p.vorname || ''} ${p.nachname || ''}`.trim(); }
+  }
+  return [...akten.values()];
+}
+
+// Holt Einträge aus einer Sicherung zurück: Ihr Inhalt wird zur jüngsten Fassung.
+export function zurueckholen(sicherung, ids, zeit = jetzt()) {
+  const n = new Set(ids);
+  return sicherung.filter(s => n.has(s.id)).map(s => neueFassung(s, aktuell(s), zeit));
+}
+
+// ---------- Testpersonen ----------
+// Akten mit dem Häkchen „Testperson“ zählen in keiner Geld-Auswertung, ihre Belege haben eigene Nummern.
+
+export const testpersonen = datensaetze => new Set(datensaetze.filter(s => s.art === 'person' && !istGeloescht(s) && aktuell(s).test === true).map(s => s.id));
+
 // ---------- Fachliche Auswertungen ----------
 
-export const gueltig = (datensaetze, art) => datensaetze.filter(s => s.art === art && !aktuell(s).storniert);
+export const gueltig = (datensaetze, art) => datensaetze.filter(s => s.art === art && !aktuell(s).storniert && !aktuell(s).geloescht);
 
 export function behandlungenZu(datensaetze, verordnungId) {
   return gueltig(datensaetze, 'behandlung').filter(s => aktuell(s).verordnungId === verordnungId);

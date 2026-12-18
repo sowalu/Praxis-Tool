@@ -7,6 +7,7 @@ import {
   euroZuCent, centZuEuro, bereinigeDoku, textSicher as esc, dokuAlsText,
   paket, zusammenfuehren, fingerabdruck, TERMINTYPEN, terminTyp, behandlungsVorgabe, vorschlaegeZuTermin,
   GEWERBE, gewerbeVon, gewerbeDerPerson,
+  ohneGeloeschte, aufbewahrenBis, akteLoeschen, geloeschteInSicherung, zurueckholen,
 } from './daten.js';
 import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern, entwuerfeLaden, entwurfSchreiben, entwurfLoeschen } from './speicher.js';
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
@@ -35,12 +36,16 @@ const $$ = s => [...document.querySelectorAll(s)];
 
 // ---------- Zustand ----------
 
+// ALLE: alle Einträge samt Löschvermerken, so wie sie gespeichert und gesichert werden.
+// D: was das Tool zeigt und rechnet, ohne Löschvermerke.
+let ALLE = [];
 let D = [];
 const nachId = new Map();
 let meta = { letzteSicherung: null, letzteAenderung: null, dauerhaft: null, passwort: null, calSchluessel: null, calArbeitszeiten: null };
 let cal = { zeit: null, fehler: null, laeuft: false, typen: new Map() };
 
 function indizieren() {
+  D = ohneGeloeschte(ALLE);
   nachId.clear();
   for (const s of D) nachId.set(s.id, s);
 }
@@ -48,8 +53,8 @@ function indizieren() {
 async function speichern(saetze) {
   await schreiben(saetze);
   for (const s of saetze) {
-    const i = D.findIndex(x => x.id === s.id);
-    if (i >= 0) D[i] = kopie(s); else D.push(kopie(s));
+    const i = ALLE.findIndex(x => x.id === s.id);
+    if (i >= 0) ALLE[i] = kopie(s); else ALLE.push(kopie(s));
   }
   indizieren();
   meta.letzteAenderung = jetzt();
@@ -436,7 +441,7 @@ async function calAbholen(meldung = false, alles = false) {
     ]);
     if (zeiten !== undefined) { meta.calArbeitszeiten = zeiten; await metaSchreiben('calArbeitszeiten', zeiten); }
     if (typen.size) cal.typen = typen;
-    const { aenderungen, bericht } = abgleichen(D, buchungen, typen);
+    const { aenderungen, bericht } = abgleichen(ALLE, buchungen, typen);
     if (aenderungen.length) await speichern(aenderungen);
     cal.zeit = jetzt(); cal.fehler = null;
     if (meldung || aenderungen.length) toast(aenderungen.length ? `Cal.com: ${bericht.neu} neu, ${bericht.geaendert} geändert, ${bericht.abgesagt} abgesagt.` : `Cal.com: nichts Neues${alles ? ` (${buchungen.length} Buchungen geprüft)` : ''}.`);
@@ -1116,7 +1121,7 @@ SEITEN.personen = () => {
     const gw = Object.keys(GEWERBE).filter(k => g[k]).join(' ');
     const z = v ? zaehler(D, v) : null;
     const kurz = [p.geburtsdatum ? `geb. ${datumText(p.geburtsdatum)}` : '', p.kasse || '', b ? '' : 'noch keine Behandlung'].filter(Boolean).join(' · ');
-    return `<tr data-gewerbe="${gw}" data-such="${esc(leistungenVon(s.id).join(' '))}"><td class="titel"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}</td><td class="unter nurhandy">${esc(kurz)}</td><td class="nurpc">${esc(datumText(p.geburtsdatum))}</td><td class="nurpc">${esc(p.kasse || '')}</td><td data-l="Serie">${z ? `${zaehlerHtml(z)}<small>${z.gemacht} von ${z.gesamt}</small>` : ''}</td><td data-l="zuletzt behandelt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
+    return `<tr data-gewerbe="${gw}" data-such="${esc(leistungenVon(s.id).join(' '))}"><td class="titel"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}${p.test === true ? ' <span class="pill">Testperson</span>' : ''}</td><td class="unter nurhandy">${esc(kurz)}</td><td class="nurpc">${esc(datumText(p.geburtsdatum))}</td><td class="nurpc">${esc(p.kasse || '')}</td><td data-l="Serie">${z ? `${zaehlerHtml(z)}<small>${z.gemacht} von ${z.gesamt}</small>` : ''}</td><td data-l="zuletzt behandelt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
   }).join('');
   return `<div class="spread"><div><h1>KundInnen</h1><p class="sub">${ps.length} ${ps.length === 1 ? 'Akte' : 'Akten'}, nach Nachname sortiert</p></div><button class="btn pri" type="button" data-aktion="neuePerson">+ Neue Akte</button></div>
   <div class="search"><span class="suchfeld"><input id="suche" type="search" placeholder="Name oder Leistung suchen …" aria-label="Name oder Leistung suchen" value="${esc(suche)}"><button type="button" class="suchweg" data-aktion="sucheLeeren" title="Suche löschen" aria-label="Suche löschen" ${suche ? '' : 'hidden'}>×</button></span><div class="chips">${[['alle', 'Alle'], ['heilmassage', 'Heilmassage'], ['gewerblich', 'Gewerblich']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
@@ -1245,24 +1250,31 @@ function anamneseHtml(pid) {
 
 const STAMM = [['vorname', 'Vorname'], ['nachname', 'Nachname'], ['geburtsdatum', 'Geburtsdatum', 'date'], ['svnr', 'SV-Nummer'], ['kasse', 'Kasse', 'kasse'], ['telefon', 'Telefon', 'tel'], ['email', 'E-Mail', 'email'], ['adresse', 'Adresse'], ['notiz', 'Notiz zur Person', 'notiz']];
 
-function stammFelder(p = {}) {
+// Das Häkchen „Testperson“ lässt sich nur ändern, solange für die Akte kein Beleg ausgestellt ist.
+const testGesperrt = pid => Boolean(pid) && gueltig(D, 'rechnung').some(s => aktuell(s).personId === pid && aktuell(s).status === 'ausgestellt');
+const testFeld = (p, gesperrt) => `<label class="haken w"><input type="checkbox" name="test" ${p.test === true ? 'checked' : ''} ${gesperrt ? 'disabled' : ''}><span>Testperson<span class="sample" style="display:block;font-size:14px">${gesperrt ? 'Bleibt so, weil schon ein Beleg ausgestellt ist.' : 'Zählt nicht für Geld, eigene Belegnummern, löschbar ohne Frist.'}</span></span></label>`;
+
+function stammFelder(p = {}, pid = null) {
   return STAMM.map(([k, l, t]) => {
     if (t === 'notiz') return `<label class="w">${l}<textarea name="notiz" rows="2" placeholder="gilt für alle Termine, z. B. kein Öl mit Duft">${esc(p.notiz || '')}</textarea></label>`;
     if (t === 'kasse') return `<label>${l}<select name="kasse"><option value="">keine</option>${KASSEN.map(x => `<option ${p.kasse === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
     return `<label>${l}<input name="${k}" type="${t || 'text'}" value="${esc(p[k] || '')}" ${k === 'vorname' || k === 'nachname' ? 'required' : ''} autocomplete="off"></label>`;
-  }).join('');
+  }).join('') + testFeld(p, testGesperrt(pid));
 }
 
 function stammAusForm(f, roh = false) {
   const fd = new FormData(f);
   const p = {};
   for (const [k] of STAMM) p[k] = roh ? String(fd.get(k) || '') : String(fd.get(k) || '').trim();
+  const test = Boolean(f.elements.test && f.elements.test.checked);
+  p.test = roh ? test : test || undefined;
   return p;
 }
 
 function stammGrund(alt) {
   const p = {};
   for (const [k] of STAMM) p[k] = String(alt[k] || '');
+  p.test = alt.test === true || undefined;
   return p;
 }
 
@@ -1270,10 +1282,10 @@ function stammHtml(pid) {
   const s = nachId.get(pid);
   const p = aktuell(s);
   const e = entwuerfe.get(entwurfSchluessel('stamm', pid));
-  if (stammEdit || e) return `<form id="stammForm" class="card" data-pid="${esc(pid)}">${e ? entwurfHinweis(e) : ''}<div class="form">${stammFelder(e ? { ...p, ...e.werte } : p)}</div><div class="row" style="margin-top:12px"><button class="btn" type="button" data-aktion="stammAbbrechen">Abbrechen</button><button class="btn pri" type="submit">Stammdaten speichern</button></div></form>`;
-  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}</div>
+  if (stammEdit || e) return `<form id="stammForm" class="card" data-pid="${esc(pid)}">${e ? entwurfHinweis(e) : ''}<div class="form">${stammFelder(e ? { ...p, ...e.werte } : p, pid)}</div><div class="row" style="margin-top:12px"><button class="btn" type="button" data-aktion="stammAbbrechen">Abbrechen</button><button class="btn pri" type="submit">Stammdaten speichern</button></div></form>`;
+  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Testperson<b>${p.test === true ? 'ja' : 'nein'}</b></div></div>
   <div class="facts" style="grid-template-columns:minmax(0,1fr)"><div>Notiz zur Person<b style="white-space:pre-wrap">${esc(p.notiz || '') || '<span class="sample">keine</span>'}</b></div></div>
-  <div class="row" style="margin-top:12px"><button class="btn sm" type="button" data-aktion="stammAendern">Stammdaten ändern</button></div></div>`;
+  <div class="row" style="margin-top:12px;justify-content:space-between"><button class="btn sm" type="button" data-aktion="stammAendern">Stammdaten ändern</button><button class="btn sm rand-bad" type="button" data-aktion="akteLoeschen">Akte löschen …</button></div></div>`;
 }
 
 SEITEN.akte = pid => {
@@ -1322,7 +1334,9 @@ SEITEN.behandlung = (pid, bid) => {
     zahlung: w.zahlung,
     schmerz: w.schmerz,
     striche: kopie(w.striche),
-    geist: (vorige[0] && aktuell(vorige[0]).striche) || [],
+    // Zum Vergleich: die letzte Behandlung, in der etwas eingezeichnet ist.
+    geist: kopie(vorige.map(aktuell).find(b => (b.striche || []).length)?.striche || []),
+    uebernahme: null,
     grund,
     fertig: false,
   };
@@ -1356,7 +1370,7 @@ SEITEN.behandlung = (pid, bid) => {
    </section>
    <section class="panel zeichenfeld"><div class="tool zeichnen" id="palette"><span class="farben">${FARBEN.map(([c, l, k], i) => `<button type="button" class="sw ${i === 0 ? 'on' : ''}" style="background:var(--${c})" data-farbe="${c}" title="${l}" aria-label="${l}"><span class="lang">${l}</span><span class="kurz" aria-hidden="true">${k}</span></button>`).join('')}</span>
     <span class="werkzeuge"><select id="staerke" aria-label="Stiftstärke"><option value="6">dünn</option><option value="10" selected>mittel</option><option value="18">breit</option></select><button type="button" id="radierer">Radierer</button><button type="button" id="zurueck" title="Rückgängig" aria-label="Rückgängig">↶</button><button type="button" id="leeren">Leeren</button></span></div>
-    ${form.geist.length ? '<label class="geistzeile"><input type="checkbox" id="geistZeigen" checked> letztes Mal blass zeigen</label>' : ''}
+    ${form.geist.length ? '<div class="geistzeile"><label><input type="checkbox" id="geistZeigen" checked> letztes Mal blass</label><button type="button" class="btn sm" id="uebernehmen">Übernehmen</button></div>' : ''}
     <div class="figs">${['v', 'h'].map(f => `<div class="fig" data-fig="${f}"><span class="lbl">${f === 'v' ? 'vorne' : 'hinten'}</span>${figurSvg([], f)}<svg class="ghost" viewBox="0 0 120 ${FIG_H}"></svg><canvas></canvas></div>`).join('')}</div>
     <div class="schmerz" id="schmerzBox"><b id="schmerzTitel">Schmerz</b><span class="stufen" role="group" aria-labelledby="schmerzTitel">${Array.from({ length: 11 }, (_, i) => `<button type="button" data-s="${i}" aria-label="Schmerz ${i} von 10">${i}</button>`).join('')}</span><span class="sample" id="schmerzWert"></span></div>
    </section>
@@ -1446,10 +1460,27 @@ function zeichnenStarten() {
   };
   $('#staerke').onchange = e => { zeichenStatus.staerke = +e.target.value; };
   $('#radierer').onclick = e => { zeichenStatus.radierer = !zeichenStatus.radierer; e.target.classList.toggle('on', zeichenStatus.radierer); };
-  $('#zurueck').onclick = () => { form.striche.pop(); malen(); };
-  $('#leeren').onclick = () => { form.striche = []; malen(); };
   const gz = $('#geistZeigen');
-  if (gz) gz.onchange = e => { zeichenStatus.geist = e.target.checked; geist(); };
+  const ub = $('#uebernehmen');
+  // Übernommen ist die Zeichnung, wenn jeder Strich vom letzten Mal schon in der neuen steckt.
+  const uebernommen = () => form.geist.every(g => form.striche.some(x => JSON.stringify(x) === JSON.stringify(g)));
+  const knopfZeigen = () => { if (!ub) return; const u = uebernommen(); ub.disabled = u; ub.textContent = u ? 'übernommen ✓' : 'Übernehmen'; };
+  const blass = an => { zeichenStatus.geist = an; if (gz) gz.checked = an; geist(); };
+  if (gz) gz.onchange = e => blass(e.target.checked);
+  if (ub) ub.onclick = () => {
+    const start = form.striche.length;
+    form.striche.push(...kopie(form.geist));
+    form.uebernahme = { start, ende: form.striche.length };
+    blass(false); malen(); knopfZeigen();
+  };
+  // Rückgängig nimmt eine Übernahme als Ganzes zurück.
+  $('#zurueck').onclick = () => {
+    const u = form.uebernahme;
+    if (u && u.ende === form.striche.length) { form.striche.splice(u.start); form.uebernahme = null; blass(true); } else form.striche.pop();
+    malen(); knopfZeigen();
+  };
+  $('#leeren').onclick = () => { form.striche = []; form.uebernahme = null; malen(); knopfZeigen(); };
+  knopfZeigen();
 }
 
 function behandlungEinrichten() {
@@ -2138,7 +2169,7 @@ async function tarifeSpeichern(neu) {
 
 const infoKnopf = id => `<button type="button" class="info" data-info="${id}" aria-expanded="false" aria-controls="${id}" aria-label="Erklärung">i</button>`;
 const kartenTitel = (titel, id) => `<div class="ctitle"><h2>${titel}</h2>${infoKnopf(id)}</div>`;
-const ZUSAMMENFUEHREN_TEXT = 'Neue Akten und Einträge kommen dazu. Gibt es einen Eintrag auf beiden Seiten, gilt die jüngere Fassung. Nichts wird gelöscht.';
+const ZUSAMMENFUEHREN_TEXT = 'Neue Akten und Einträge kommen dazu. Gibt es einen Eintrag auf beiden Seiten, gilt die jüngere Fassung. Eine gelöschte Akte bleibt gelöscht, außer du holst sie ausdrücklich zurück.';
 
 SEITEN.sicherung = () => {
   const n = personen().length;
@@ -2161,10 +2192,10 @@ SEITEN.sicherung = () => {
 const passwortFelder = `<div class="form"><label class="w">Passwort<input name="pw" type="password" required minlength="8" autocomplete="new-password"></label><label class="w">Passwort wiederholen<input name="pw2" type="password" required minlength="8" autocomplete="new-password"></label></div><p class="sample">Mindestens 8 Zeichen. Ohne dieses Passwort lässt sich eine Sicherung nicht öffnen.</p>`;
 
 async function sichernMit(pw) {
-  const p = paket(D);
+  const p = paket(ALLE);
   const text = await verschluesseln(p, pw);
   const probe = await entschluesseln(text, pw);
-  if (fingerabdruck(probe.datensaetze) !== fingerabdruck(D)) throw new Error('Die Probe der Sicherung ist fehlgeschlagen. Es wurde nichts gespeichert.');
+  if (fingerabdruck(probe.datensaetze) !== fingerabdruck(ALLE)) throw new Error('Die Probe der Sicherung ist fehlgeschlagen. Es wurde nichts gespeichert.');
   const name = dateiname();
   let ergebnis;
   try {
@@ -2279,6 +2310,45 @@ function zuerstSichernEinrichten(danach) {
   if (z) z.onclick = () => { $('#dlg').close(); sicherungSpeichern(danach).catch(zeigeFehler); };
 }
 
+// ----- Einzelne Akte löschen -----
+
+const mehrzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
+
+function akteLoeschenWarnen(pid) {
+  const s = nachId.get(pid);
+  if (!s) return;
+  const p = aktuell(s);
+  const test = p.test === true;
+  const h = heuteISO();
+  const { anzahl: a } = akteLoeschen(D, pid, h);
+  const f = aufbewahrenBis(D, pid);
+  let frist = '';
+  if (!test) {
+    const beide = Boolean(f.heilmassage && f.rechnung);
+    const teile = [f.heilmassage && `Zehn Jahre nach der letzten Heilmassage am ${datumText(f.heilmassage.datum)}${beide ? `: ${datumText(f.heilmassage.bis)}` : ''}.`, f.rechnung && `Sieben Jahre nach Ende des Jahres der letzten Rechnung (${f.rechnung.jahr})${beide ? `: ${datumText(f.rechnung.bis)}` : ''}.`].filter(Boolean);
+    if (beide) teile.push('Es zählt das spätere Datum.');
+    frist = !f.bis ? '<div class="hint ok"><div><b>Keine Aufbewahrungsfrist</b><span>In dieser Akte gibt es weder eine Heilmassage noch eine ausgestellte Rechnung.</span></div></div>'
+      : f.bis < h ? `<div class="hint ok"><div><b>Frist abgelaufen am ${datumText(f.bis)}</b><span>${teile.join(' ')}</span></div></div>`
+      : `<div class="hint bad"><div><b>Noch aufzuheben bis ${datumText(f.bis)}</b><span>${teile.join(' ')}</span></div></div>`;
+  }
+  const weg = ['Stammdaten', a.anamnese && 'Erstanamnese', a.verordnung && mehrzahl(a.verordnung, 'Verordnung', 'Verordnungen'), a.behandlung && `${mehrzahl(a.behandlung, 'Behandlung', 'Behandlungen')} mit Doku und Körperschema`, a.termin && mehrzahl(a.termin, 'vergangener Termin', 'vergangene Termine'), a.rechnungsentwurf && mehrzahl(a.rechnungsentwurf, 'Rechnungsentwurf', 'Rechnungsentwürfe')].filter(Boolean).join(', ');
+  const bleibt = [a.rechnungBleibt && `${a.rechnungBleibt === 1 ? '1 ausgestellter Beleg bleibt' : `${a.rechnungBleibt} ausgestellte Belege bleiben`} unter „Rechnungen“, bis ${a.rechnungBleibt === 1 ? 'seine' : 'ihre'} sieben Jahre um sind.`, a.terminBleibt && `${a.terminBleibt === 1 ? '1 kommender Termin bleibt' : `${a.terminBleibt} kommende Termine bleiben`} im Kalender, ohne Akte.`].filter(Boolean).join(' ');
+  dialog(`<h2 style="margin-top:0">${test ? 'Testperson' : 'Akte von'} ${esc(name(p))} löschen?</h2><div class="list">${frist}
+  <div class="hint"><div><b>Was gelöscht wird</b><span>${esc(weg)}. Das lässt sich nicht rückgängig machen. Zurück kommt die Akte nur über eine ältere Sicherung.</span></div></div>
+  ${bleibt ? `<div class="hint"><div><b>Was bleibt</b><span>${esc(bleibt)}</span></div></div>` : ''}
+  ${standHinweis()}</div>
+  <div class="save">${zuerstSichernKnopf()}<button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn bad" value="ok">${!test && f.bis && f.bis >= h ? 'Trotzdem löschen' : 'Löschen'}</button></div>`, async (fm, knopf) => {
+    knopf.disabled = true;
+    const { saetze } = akteLoeschen(D, pid, heuteISO());
+    await speichern(saetze);
+    for (const k of [...entwuerfe.keys()]) if (k.split('/').includes(pid)) entwurfAblegen(k, null);
+    location.hash = '#personen';
+    zeigen();
+    toast(`${name(p)} gelöscht.`);
+  });
+  zuerstSichernEinrichten(() => akteLoeschenWarnen(pid));
+}
+
 function ladenWarnen() {
   dialog(`<h2 style="margin-top:0">Sicherung laden</h2><div class="list">${standHinweis()}<div class="hint ok"><div><b>Die Sicherung wird zusammengeführt</b><span>${ZUSAMMENFUEHREN_TEXT}</span></div></div></div>
   <div class="save">${zuerstSichernKnopf()}<button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn pri" value="ok">Datei wählen</button></div>`, () => { sicherungLaden(); });
@@ -2292,7 +2362,7 @@ function loeschenWarnen() {
   <div class="save">${zuerstSichernKnopf()}<button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn bad" value="ok">Alles löschen</button></div>`, async (f, knopf) => {
     knopf.disabled = true;
     await allesLoeschen();
-    D = []; indizieren();
+    ALLE = []; indizieren();
     entwuerfe.clear(); form = null; suche = '';
     meta.letzteAenderung = null;
     await metaSchreiben('letzteAenderung', null);
@@ -2314,7 +2384,7 @@ function sicherungLaden() {
     if (meta.passwort) {
       try {
         const p = await entschluesseln(text, meta.passwort);
-        const { datensaetze, bericht } = zusammenfuehren(D, p.datensaetze);
+        const { datensaetze, bericht } = zusammenfuehren(ALLE, p.datensaetze);
         ladenBestaetigen(p, datensaetze, bericht);
         return;
       } catch (e) {
@@ -2330,7 +2400,7 @@ function sicherungLaden() {
           toast(e instanceof SicherungsFehler ? e.message : 'Die Sicherung lässt sich nicht öffnen.', true);
           return false;
         }
-        const { datensaetze, bericht } = zusammenfuehren(D, p.datensaetze);
+        const { datensaetze, bericht } = zusammenfuehren(ALLE, p.datensaetze);
         setTimeout(() => ladenBestaetigen(p, datensaetze, bericht), 0);
       });
   };
@@ -2338,21 +2408,29 @@ function sicherungLaden() {
 }
 
 function ladenBestaetigen(p, zusammen, bericht) {
-  const nichts = !bericht.neu && !bericht.aktualisiert;
+  const weg = geloeschteInSicherung(zusammen, p.datensaetze);
+  const nichts = !bericht.neu && !bericht.aktualisiert && !weg.length;
+  const zurueck = weg.length ? `<div class="hint"><div><b>${weg.length === 1 ? 'Eine Akte ist hier gelöscht' : `${weg.length} Akten sind hier gelöscht`}</b><span>Die Sicherung enthält sie noch. Sie bleibt gelöscht, außer du hakst sie an. Dann kommt sie ganz zurück und gilt auch auf deinen anderen Geräten wieder.</span>
+  ${weg.map((x, i) => `<label class="check" style="margin-top:6px"><input type="checkbox" name="zurueck" value="${i}"> ${esc(x.name || 'Akte ohne Namen')} zurückholen</label>`).join('')}</div></div>` : '';
   dialog(`<h2 style="margin-top:0">Probeweise geöffnet</h2><p>Sicherung vom ${esc(zeitText(p.erstellt))} mit ${p.datensaetze.length} Einträgen.</p>
-  <div class="list"><div class="hint ok"><div><b>${bericht.neu} neu, ${bericht.aktualisiert} aktualisiert, ${bericht.gleich} unverändert</b><span>${ZUSAMMENFUEHREN_TEXT}</span></div></div></div>
+  <div class="list"><div class="hint ok"><div><b>${bericht.neu} neu, ${bericht.aktualisiert} aktualisiert, ${bericht.gleich} unverändert</b><span>${ZUSAMMENFUEHREN_TEXT}</span></div></div>${zurueck}</div>
   ${nichts ? '<p>Die Sicherung enthält nichts Neues.</p><div class="save"><button class="btn pri" value="abbrechen">Schließen</button></div>' : dialogKnoepfe('Übernehmen')}`,
     async (f, knopf) => {
+      const ids = [...f.querySelectorAll('[name=zurueck]:checked')].flatMap(c => weg[Number(c.value)].ids);
+      if (!bericht.neu && !bericht.aktualisiert && !ids.length) { toast('Nichts übernommen. Gelöschte Akten bleiben gelöscht.'); return; }
       knopf.disabled = true;
-      const geaendert = zusammen.filter(s => { const alt = nachId.get(s.id); return !alt || JSON.stringify(alt) !== JSON.stringify(s); });
+      const ziel = ids.length ? zusammenfuehren(zusammen, zurueckholen(p.datensaetze, ids)).datensaetze : zusammen;
+      const vorher = new Map(ALLE.map(s => [s.id, s]));
+      const geaendert = ziel.filter(s => { const alt = vorher.get(s.id); return !alt || JSON.stringify(alt) !== JSON.stringify(s); });
       await schreiben(geaendert);
       const neu = await alleLaden();
-      if (fingerabdruck(neu) !== fingerabdruck(zusammen)) throw new Error('Nach dem Laden stimmen die Daten nicht mit der Sicherung überein. Bitte die Seite neu laden und nachsehen.');
-      D = neu; indizieren();
+      if (fingerabdruck(neu) !== fingerabdruck(ziel)) throw new Error('Nach dem Laden stimmen die Daten nicht mit der Sicherung überein. Bitte die Seite neu laden und nachsehen.');
+      ALLE = neu; indizieren();
       meta.letzteAenderung = jetzt();
       await metaSchreiben('letzteAenderung', meta.letzteAenderung);
       fussZeigen(); zeigen();
-      toast(`Übernommen: ${bericht.neu} neu, ${bericht.aktualisiert} aktualisiert.`);
+      const n = ids.length ? weg.filter((x, i) => f.querySelector(`[name=zurueck][value="${i}"]`).checked).length : 0;
+      toast(`Übernommen: ${bericht.neu} neu, ${bericht.aktualisiert} aktualisiert${n ? `, ${mehrzahl(n, 'Akte', 'Akten')} zurückgeholt` : ''}.`);
     });
 }
 
@@ -2638,6 +2716,7 @@ document.addEventListener('click', async e => {
       toast('Schlüssel entfernt.'); zeigen();
     }
     else if (k === 'stammAendern') { stammEdit = true; akteInhaltNeu(); }
+    else if (k === 'akteLoeschen') akteLoeschenWarnen(aktePid());
     else if (RECHNUNG_AKTIONEN[k]) await RECHNUNG_AKTIONEN[k](a);
     else if (k === 'uewEingegangen') uewEingangDialog(a.dataset.id);
     else if (k === 'ausgabeNeu') ausgabeDialog();
@@ -2759,7 +2838,7 @@ addEventListener('hashchange', () => {
 
 async function start() {
   try {
-    D = await alleLaden();
+    ALLE = await alleLaden();
     indizieren();
     meta.letzteSicherung = (await metaLesen('letzteSicherung')) || null;
     meta.letzteAenderung = (await metaLesen('letzteAenderung')) || null;
