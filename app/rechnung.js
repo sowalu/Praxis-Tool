@@ -159,12 +159,21 @@ function personAuszug(p, voll) {
 }
 
 // ---------- Leistungen auf die Behandlungsdauer aufgefüllt ----------
-// Auf den Belegen steht die ganze bezahlte Dauer (Praxis-Daten, Vorgabe 50 Minuten). Die Minuten stehen im
-// Wortlaut der Verordnung („Heilmassage 20 Minuten“). Den Rest bis zur Dauer bekommt die Heilmassage; ist nur
-// Lymphdrainage verordnet, die Lymphdrainage; sonst kommt Heilmassage vorn dazu. Fehlt in einem Wortlaut die
-// Minutenzahl oder ist die Dauer schon erreicht, bleibt alles, wie es verordnet ist.
+// Auf den Belegen steht die ganze Dauer der Behandlung. Die Minuten stehen im Wortlaut der Verordnung
+// („Heilmassage 20 Minuten“). Den Rest bis zur Dauer bekommt die Heilmassage; ist nur Lymphdrainage verordnet,
+// die Lymphdrainage; sonst kommt Heilmassage vorn dazu. Fehlt in einem Wortlaut die Minutenzahl oder ist die
+// Dauer schon erreicht, bleibt alles, wie es verordnet ist.
 
 const MINUTEN = /(\d+)(\s*(?:Minuten|Min\b\.?|min\b\.?|['′’]))/i;
+
+// Dauer einer Behandlung in Minuten: eigene Angabe, sonst die Behandlungsdauer aus den Praxis-Daten.
+export const behandlungsDauer = (b, praxis) => Number(b && b.dauer) || Number(praxis && praxis.dauerMin) || PRAXIS_VORGABE.dauerMin;
+
+// Vorgabe für eine neue Behandlung: Dauer der letzten Behandlung derselben Verordnung, sonst die Praxis-Daten.
+export function dauerVorgabe(datensaetze, verordnungId, praxis = praxisDaten(datensaetze)) {
+  const letzte = verordnungId ? behandlungenZu(datensaetze, verordnungId).sort(datumSortiert).pop() : null;
+  return letzte ? behandlungsDauer(aktuell(letzte), praxis) : behandlungsDauer(null, praxis);
+}
 
 // wortlaute: Leistungen im Wortlaut der Verordnung. Ergebnis: leistungen (aufgefüllt), hinweis (leer, wenn alles klar ist).
 export function aufgefuellt(wortlaute, dauer) {
@@ -175,7 +184,7 @@ export function aufgefuellt(wortlaute, dauer) {
   const unveraendert = hinweis => ({ leistungen: teile.map(t => t.w), hinweis });
   if (!teile.length || !(Number(dauer) > 0)) return unveraendert('');
   if (ohne.length) return unveraendert(`Bei „${ohne.map(t => t.w).join('“, „')}“ steht keine Minutenzahl. Die Leistung ist nicht auf ${dauer} Minuten aufgefüllt.`);
-  if (rest < 0) return unveraendert(`Laut Verordnung zusammen ${summe} Minuten, mehr als ${dauer}.`);
+  if (rest < 0) return unveraendert(`Laut Verordnung zusammen ${summe} Minuten, mehr als die ${dauer} Minuten der Behandlung.`);
   if (rest === 0) return unveraendert('');
   const mit = (t, min) => t.w.replace(MINUTEN, (_, __, einheit) => `${min}${einheit}`);
   const hm = teile.findIndex(t => /heilmassage/i.test(t.w));
@@ -184,26 +193,29 @@ export function aufgefuellt(wortlaute, dauer) {
   return { leistungen: teile.map((t, i) => (i === ziel ? mit(t, t.min + rest) : t.w)), hinweis: '' };
 }
 
-// Text der Leistung auf dem Beleg und darunter klein, was verordnet ist (nur wenn es sich unterscheidet).
 function leistungAufBeleg(wortlaute, dauer) {
   const a = aufgefuellt(wortlaute, dauer);
-  const text = a.leistungen.join(' + ');
-  const laut = (wortlaute || []).filter(Boolean).join(', ');
-  return { text, lautVerordnung: text === (wortlaute || []).filter(Boolean).join(' + ') ? '' : laut, hinweis: a.hinweis };
+  return { text: a.leistungen.join(' + '), hinweis: a.hinweis };
 }
 
-function verordnungAuszug(v, dauer) {
-  const l = leistungAufBeleg(leistungenLautVerordnung(v), dauer);
-  return { datum: v.datum || '', aerztin: v.aerztin || '', diagnose: v.diagnose || '', leistung: l.text, lautVerordnung: l.lautVerordnung, anzahl: serienLaenge(v), hausbesuch: !!v.hausbesuch };
+// Leistung je Termin auf der Sammelrechnung: die häufigste der Termine, ohne Termine die aufgefüllte Verordnung.
+function haeufigsteLeistung(positionen) {
+  const n = new Map();
+  for (const x of positionen) n.set(x.text, (n.get(x.text) || 0) + 1);
+  return [...n].reduce((best, e) => (e[1] > best[1] ? e : best), ['', 0])[0];
 }
 
-function position(datensaetze, s, dauer) {
+function verordnungAuszug(v, praxis, positionen = []) {
+  const leistung = positionen.length ? haeufigsteLeistung(positionen) : leistungAufBeleg(leistungenLautVerordnung(v), behandlungsDauer(null, praxis)).text;
+  return { datum: v.datum || '', aerztin: v.aerztin || '', diagnose: v.diagnose || '', leistung, anzahl: serienLaenge(v), hausbesuch: !!v.hausbesuch };
+}
+
+function position(datensaetze, s, praxis) {
   const b = aktuell(s);
-  const l = b.verordnungId ? leistungAufBeleg(b.leistungen, dauer) : { text: (b.leistungen || []).join(' + '), lautVerordnung: '', hinweis: '' };
+  const l = b.verordnungId ? leistungAufBeleg(b.leistungen, behandlungsDauer(b, praxis)) : { text: (b.leistungen || []).join(' + '), hinweis: '' };
   return {
     datum: b.datum,
     text: l.text,
-    lautVerordnung: l.lautVerordnung,
     hinweis: l.hinweis,
     dauer: null,
     zahlung: zahlungArt(b.zahlung),
@@ -226,7 +238,8 @@ export function inhaltBilden(datensaetze, r, datum) {
 
   if (r.typ === 'sammel') {
     const bs = vSatz ? behandlungenZu(datensaetze, vSatz.id).sort(datumSortiert) : [];
-    return { ...basis, person: personAuszug(p, true), verordnung: v ? verordnungAuszug(v, praxis.dauerMin) : null, positionen: bs.map(s => position(datensaetze, s, praxis.dauerMin)), steuerhinweis: steuerhinweis(praxis, true), behandlungIds: bs.map(s => s.id) };
+    const positionen = bs.map(s => position(datensaetze, s, praxis));
+    return { ...basis, person: personAuszug(p, true), verordnung: v ? verordnungAuszug(v, praxis, positionen) : null, positionen, steuerhinweis: steuerhinweis(praxis, true), behandlungIds: bs.map(s => s.id) };
   }
   const bSatz = (r.behandlungIds || []).map(satz).find(Boolean);
   if (r.typ === 'zahlung') {
@@ -234,10 +247,10 @@ export function inhaltBilden(datensaetze, r, datum) {
     const vz = b && b.verordnungId ? satz(b.verordnungId) : vSatz;
     const reihe = vz ? behandlungenZu(datensaetze, vz.id).sort(datumSortiert) : [];
     const nr = bSatz ? reihe.findIndex(s => s.id === bSatz.id) + 1 : 0;
-    return { ...basis, person: personAuszug(p, false), verordnung: vz ? verordnungAuszug(aktuell(vz), praxis.dauerMin) : null, behandlungNr: nr > 0 ? nr : null, positionen: bSatz ? [position(datensaetze, bSatz, praxis.dauerMin)] : [], steuerhinweis: steuerhinweis(praxis, !!vz) };
+    return { ...basis, person: personAuszug(p, false), verordnung: vz ? verordnungAuszug(aktuell(vz), praxis) : null, behandlungNr: nr > 0 ? nr : null, positionen: bSatz ? [position(datensaetze, bSatz, praxis)] : [], steuerhinweis: steuerhinweis(praxis, !!vz) };
   }
   // Kleinbetragsrechnung: ohne Verordnung, Name nur auf Wunsch.
-  return { ...basis, person: r.mitNamen ? personAuszug(p, false) : null, positionen: bSatz ? [{ ...position(datensaetze, bSatz, praxis.dauerMin), beleg: '' }] : [], steuerhinweis: steuerhinweis(praxis, false) };
+  return { ...basis, person: r.mitNamen ? personAuszug(p, false) : null, positionen: bSatz ? [{ ...position(datensaetze, bSatz, praxis), beleg: '' }] : [], steuerhinweis: steuerhinweis(praxis, false) };
 }
 
 // Inhalt, wie er angezeigt wird: festgehalten oder frisch gebildet.
@@ -384,7 +397,7 @@ export function papierHtml(r, inhalt) {
     // Die Spalte Dauer gibt es nur noch auf früher ausgestellten Rechnungen.
     const mitDauer = inhalt.positionen.some(x => x.dauer);
     const sp = 5 + (hb ? 1 : 0) + (mitDauer ? 1 : 0);
-    const reihen = inhalt.positionen.map((x, i) => `<tr><td>${i + 1}</td><td>${datumText(x.datum)}</td>${mitDauer ? `<td>${x.dauer ? esc(x.dauer) + ' Min.' : ''}</td>` : ''}<td>${zahlungKurz(x.zahlung)}</td><td>${esc(x.beleg)}</td>${hb ? `<td class="r">${x.hausbesuchCent ? euro(x.hausbesuchCent) : ''}</td>` : ''}<td class="r">${euro(positionSumme(x))}</td></tr>${x.vermerk ? `<tr class="vm"><td></td><td colspan="${sp - 1}">${esc(x.vermerk)}</td></tr>` : ''}`).join('');
+    const reihen = inhalt.positionen.map((x, i) => `<tr><td>${i + 1}</td><td>${datumText(x.datum)}</td>${mitDauer ? `<td>${x.dauer ? esc(x.dauer) + ' Min.' : ''}</td>` : ''}<td>${zahlungKurz(x.zahlung)}</td><td>${esc(x.beleg)}</td>${hb ? `<td class="r">${x.hausbesuchCent ? euro(x.hausbesuchCent) : ''}</td>` : ''}<td class="r">${euro(positionSumme(x))}</td></tr>${v && x.text && x.text !== v.leistung ? `<tr class="vm"><td></td><td colspan="${sp - 1}">${esc(x.text)}</td></tr>` : ''}${x.vermerk ? `<tr class="vm"><td></td><td colspan="${sp - 1}">${esc(x.vermerk)}</td></tr>` : ''}`).join('');
     return `<article class="paper a4">${briefkopf(pr)}${berichtigt}
   <div class="kopf"><p class="titel">Honorarnote Nr. ${nr}</p>${kopfOrt}</div>
   <div class="two"><div><b>Patientin</b><br>${zeilen(p && [p.name, p.geburtsdatum && `geb. ${datumText(p.geburtsdatum)}`].filter(Boolean).join(', '), p?.adresse, p && [p.svnr && `SV-Nr. ${p.svnr}`, p.kasse].filter(Boolean).join(' · '))}</div>
