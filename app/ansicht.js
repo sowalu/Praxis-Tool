@@ -116,6 +116,11 @@ function zeitKurz(iso) {
   return d.toDateString() === new Date().toDateString() ? `heute ${uhr}` : `${pad(d.getDate())}.${pad(d.getMonth() + 1)}., ${uhr}`;
 }
 
+// Foto wählen: „Foto aufnehmen“ öffnet direkt die Kamera, „Datei wählen“ die Auswahl.
+// Beide Felder liegen in einem .fotowahl, gewählt ist das zuletzt benutzte.
+const fotoWahl = () => `<span class="fotowahl"><label class="btn datei kamera"><input name="fotoKamera" type="file" accept="image/*" capture="environment" data-foto>Foto aufnehmen</label><label class="btn datei"><input name="foto" type="file" accept="image/*" data-foto>Datei wählen</label><span class="sample fotoname">Noch keins gewählt</span></span>`;
+const gewaehltesFoto = f => (f.fotoKamera && f.fotoKamera.files[0]) || (f.foto && f.foto.files[0]) || null;
+
 const entwurfHinweis = (e, zusatz = '') => `<div class="hint entwurf"><div><b>Noch nicht gespeichert</b><span>Angefangen, zuletzt geändert ${esc(zeitKurz(e.zeit))}. Gilt erst nach dem Speichern.${zusatz}</span></div><button type="button" class="btn sm" data-aktion="entwurfVerwerfen" data-k="${esc(e.schluessel)}">Entwurf verwerfen</button></div>`;
 
 function offenZeigen() {
@@ -1093,7 +1098,7 @@ function anamneseHtml(pid) {
   <div class="card" style="margin-top:16px"><h2 style="margin-top:0">Einverständnis</h2><div class="list">
    <label class="check"><input type="checkbox" name="datenschutz" ${a.datenschutz ? 'checked' : ''}> Datenschutz-Information erhalten und unterschrieben</label>
    <label class="check"><input type="checkbox" name="erinnerung" ${a.erinnerung ? 'checked' : ''}> Terminerinnerung per SMS oder E-Mail erwünscht (schriftlich)</label>
-   <label class="check">Foto des unterschriebenen Blatts <input type="file" name="foto" accept="image/*" style="font-size:14px;width:auto;height:auto"></label>
+   <div class="fotozeile"><span>Foto des unterschriebenen Blatts</span>${fotoWahl()}</div>
    ${a.foto ? `<details><summary class="sample" style="cursor:pointer">Gespeichertes Foto</summary><img class="foto" src="${a.foto}" alt="Foto des unterschriebenen Blatts"></details>` : ''}</div></div>
   <div class="save"><button class="btn pri" type="submit">Anamnese speichern</button></div></form>`;
 }
@@ -2041,7 +2046,7 @@ function verordnungDialog(pid, vid) {
   <label class="w">Diagnose<input name="diagnose" value="${esc(v.diagnose || '')}"></label>
   <label class="haken w"><input type="checkbox" name="hausbesuch" ${v.hausbesuch ? 'checked' : ''}> Hausbesuch verordnet</label>
   <div class="w"><span class="kopfzeile">Leistungen<span>Anzahl</span></span><div id="zeilen" class="list" style="margin-top:4px">${(v.leistungen.length ? v.leistungen : [{ wortlaut: '', anzahl: 10 }]).map(zeile).join('')}</div><button type="button" class="btn sm" id="zeileDazu" style="margin-top:6px">+ Leistung</button></div>
-  <div class="w"><span class="kopfzeile">Foto oder Scan</span><label class="btn datei"><input name="foto" type="file" accept="image/*">Foto aufnehmen oder wählen</label> <span class="sample" id="fotoName">Noch keins gewählt</span></div>${v.foto ? '<p class="sample w">Ein Foto ist gespeichert. Ein neues ersetzt es.</p>' : ''}</div>
+  <div class="w"><span class="kopfzeile">Foto oder Scan</span>${fotoWahl()}</div>${v.foto ? '<p class="sample w">Ein Foto ist gespeichert. Ein neues ersetzt es.</p>' : ''}</div>
   <datalist id="aerztinnen">${vs.aerztinnen.map(x => `<option value="${esc(x)}">`).join('')}</datalist><datalist id="wortlaute">${vs.wortlaute.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
   ${dialogKnoepfe(alt ? 'Speichern' : 'Anlegen')}`, async f => {
     const fd = new FormData(f);
@@ -2050,7 +2055,7 @@ function verordnungDialog(pid, vid) {
     const leistungen = w.map((wortlaut, i) => ({ wortlaut, anzahl: n[i] })).filter(l => l.wortlaut);
     if (!leistungen.length) { toast('Bitte mindestens eine Leistung eintragen.', true); return false; }
     if (leistungen.some(l => !(l.anzahl >= 1))) { toast('Die Anzahl muss mindestens 1 sein.', true); return false; }
-    const foto = await fotoVerkleinern(f.foto.files[0]);
+    const foto = await fotoVerkleinern(gewaehltesFoto(f));
     const daten = {
       personId: pid,
       kasse: String(fd.get('kasse')),
@@ -2068,7 +2073,6 @@ function verordnungDialog(pid, vid) {
   });
   // Das Feld bleibt stehen und ist nur bei SVS bedienbar, damit beim Wechsel der Kasse nichts springt.
   const bew = () => { const an = f.kasse.value === 'SVS'; f.bewilligtAm.disabled = !an; f.querySelector('#bewBox').classList.toggle('aus', !an); };
-  f.foto.onchange = () => { f.querySelector('#fotoName').textContent = f.foto.files[0] ? f.foto.files[0].name : 'Noch keins gewählt'; };
   f.kasse.onchange = bew; bew();
   f.querySelector('#zeileDazu').onclick = () => f.querySelector('#zeilen').insertAdjacentHTML('beforeend', zeile());
   f.querySelector('#zeilen').onclick = e => { if (e.target.closest('[data-weg]') && f.querySelectorAll('#zeilen .lrow').length > 1) e.target.closest('.lrow').remove(); };
@@ -2307,7 +2311,7 @@ document.addEventListener('submit', async e => {
       a.datenschutz = fd.get('datenschutz') === 'on';
       a.erinnerung = fd.get('erinnerung') === 'on';
       const ak = entwurfSchluessel('anamnese', pid);
-      a.foto = (await fotoVerkleinern(f.foto.files[0])) || (alt ? aktuell(alt).foto || null : null);
+      a.foto = (await fotoVerkleinern(gewaehltesFoto(f))) || (alt ? aktuell(alt).foto || null : null);
       if (alt && JSON.stringify(a) === JSON.stringify(aktuell(alt))) { entwurfAblegen(ak, null); toast('Nichts geändert.'); zeigen(ak); return; }
       await speichern([alt ? neueFassung(alt, a) : neuerDatensatz('anamnese', a)]);
       entwurfAblegen(ak, null);
@@ -2315,6 +2319,14 @@ document.addEventListener('submit', async e => {
       zeigen(ak);
     } catch (err) { zeigeFehler(err); }
   }
+});
+
+document.addEventListener('change', e => {
+  if (!e.target.matches?.('input[data-foto]')) return;
+  const box = e.target.closest('.fotowahl');
+  box.querySelectorAll('input[data-foto]').forEach(i => { if (i !== e.target) i.value = ''; });
+  const d = e.target.files[0];
+  box.querySelector('.fotoname').textContent = d ? (e.target.name === 'fotoKamera' ? 'Foto aufgenommen' : d.name) : 'Noch keins gewählt';
 });
 
 document.addEventListener('input', e => {

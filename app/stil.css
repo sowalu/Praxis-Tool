@@ -451,5 +451,10 @@ tr[hidden]{display:none!important}
 .form label.haken input{width:22px;height:22px;min-height:0;margin:0}
 .vo-form .lrow{display:grid;grid-template-columns:minmax(0,1fr) 3.5em 44px;gap:8px}
 .vo-form .lrow .btn{min-height:44px}
-.form .btn.datei{display:inline-flex;align-items:center;gap:8px;flex-direction:row;font-size:16px;color:var(--ink);cursor:pointer}
-.form .btn.datei input{position:absolute;width:1px;height:1px;opacity:0}
+/* Foto wählen: Knöpfe statt Dateifeld. Ohne Touch (PC) gibt es keinen Kamera-Knopf. */
+.fotowahl{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.btn.datei{position:relative;display:inline-flex;align-items:center;gap:8px;flex-direction:row;font-size:16px;font-weight:600;color:var(--ink);cursor:pointer}
+.btn.datei input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.fotowahl .fotoname{flex-basis:100%}
+@media (hover:hover) and (pointer:fine){.fotowahl .kamera{display:none}}
+.fotozeile{display:flex;flex-direction:column;gap:6px;font-weight:500}
