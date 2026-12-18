@@ -38,6 +38,8 @@ export const PRAXIS_VORGABE = {
   dauerMin: 50,
   terminMin: DAUER_VORGABE,
   hausbesuchCent: 500,
+  mieteFixCent: 0,
+  mieteProzent: 0,
   preise: STANDARDPREISE,
   tarife: null,
 };

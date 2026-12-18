@@ -24,6 +24,11 @@ import {
   arbeitszeiten, luecken, freiePlaetze, innerhalb, terminDauer, terminSpanne, ueberschneidungen, terminNummern,
   istAbgesagt, verschiebung, terminVerlauf,
 } from './kalender.js';
+import {
+  KATEGORIEN, kategorie, kennzahlName, BEZAHLT, bezahltText, GWG_GRENZE_CENT, ueberGwgGrenze, PAUSCHALE_PROZENT, PAUSCHALE_HOECHST_CENT, GRUNDFREIBETRAG_PROZENT,
+  ausgaben, letzteAusgabe, jahre as geldJahre, mieteVorschlag, mieteOffen, monatText, plusMonat, jahresabrechnung, jahresBlaetter,
+} from './geld.js';
+import { xlsx } from './xlsx.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -171,6 +176,7 @@ const FENSTER_OEFFNEN = {
   },
   kleinFrei: e => kleinFreiDialog(e.schluessel),
   tarife: e => tarifeDialog(e.schluessel),
+  ausgabe: e => ausgabeDialog(e.daten.id, e.daten.vorgabe || {}, e.schluessel),
 };
 
 // Zeigt ein gemerktes Foto im Fotofeld, bis ein anderes gewählt wird.
@@ -1491,6 +1497,14 @@ function behandlungFertig() {
   entwurfAblegen(entwurfSchluessel('behandlung', form.pid, form.bid), null);
 }
 
+// Eingang einer Überweisung: Beim ersten Häkchen gilt heute als Tag des Eingangs, ein früher gemerkter Tag bleibt.
+function uewFelder(ein) {
+  const vorher = form.bid ? aktuell(nachId.get(form.bid)) : null;
+  if (!ein) return { uewEingegangen: false };
+  const am = vorher && vorher.uewEingegangen ? vorher.uewEingangAm : heuteISO();
+  return am ? { uewEingegangen: true, uewEingangAm: am } : { uewEingegangen: true };
+}
+
 function behandlungAusForm() {
   const f = $('#behForm');
   const preisCent = euroZuCent(f.preis.value);
@@ -1512,7 +1526,7 @@ function behandlungAusForm() {
     leistungen: v ? leistungenLautVerordnung(v) : [form.leistungOhne],
     preisCent,
     zahlung: zahlungArt(form.zahlung),
-    ...(form.zahlung === 'ueberweisung' ? { uewEingegangen: f.uewEingegangen.checked } : {}),
+    ...(form.zahlung === 'ueberweisung' ? uewFelder(f.uewEingegangen.checked) : {}),
     dauer,
     belegNr: f.belegNr.value.trim(),
     hausbesuchCent,
@@ -1818,6 +1832,186 @@ function kleinFreiDialog(schluessel = null) {
   entwurfEinrichten(f, { schluessel: schluessel || `kleinFrei/${neueId()}`, art: 'kleinFrei', anzeige: f => ({ titel: f.name.value.trim() || 'ohne Namen', unter: 'Kleinbetragsrechnung' }) });
 }
 
+// ----- Ausgaben -----
+
+let aJahr = null;
+let aKat = 'alle';
+const aSatz = id => { const s = nachId.get(id); return s && s.art === 'ausgabe' ? s : null; };
+
+function mieteRechnung(m) {
+  return `${centZuEuro(m.fixCent)} + ${m.prozent} % von ${centZuEuro(m.basisCent)} = <b>${centZuEuro(m.cent)}</b>`;
+}
+
+SEITEN.ausgaben = () => {
+  const heute = heuteISO();
+  const js = geldJahre(D, heute);
+  if (!js.includes(aJahr)) aJahr = Number(heute.slice(0, 4));
+  const imJahr = ausgaben(D, aJahr);
+  const kats = KATEGORIEN.filter(k => imJahr.some(s => aktuell(s).kategorie === k.k));
+  if (aKat !== 'alle' && !kats.some(k => k.k === aKat)) aKat = 'alle';
+  const liste = imJahr.filter(s => aKat === 'alle' || aktuell(s).kategorie === aKat);
+  const summe = liste.reduce((a, s) => a + (Number(aktuell(s).betragCent) || 0), 0);
+  const ohneFoto = imJahr.filter(s => !aktuell(s).foto).length;
+  const pr = praxisDaten(D);
+  const offen = pr.mieteFixCent || pr.mieteProzent ? mieteOffen(D, heute) : [];
+  return `<div class="spread"><div><h1>Ausgaben</h1><p class="sub">Alles, was die Praxis kostet. Jede Kategorie gehört zu einer Kennzahl der Steuererklärung.</p></div><span class="row"><button class="btn" type="button" data-aktion="mieteNeu">+ Miete</button><button class="btn pri" type="button" data-aktion="ausgabeNeu">+ Ausgabe</button></span></div>
+  ${offen.length ? `<div class="list" style="margin-bottom:16px">${offen.map(m => { const v = mieteVorschlag(D, m); return `<div class="hint mitknopf"><div><b>Miete ${esc(monatText(m))} noch nicht eingetragen</b><span>${mieteRechnung(v)}</span></div><button class="btn sm acc" type="button" data-aktion="mieteEintragen" data-monat="${m}">Eintragen</button></div>`; }).join('')}</div>` : ''}
+  <div class="summen"><div class="card"><span class="sample">Ausgaben ${aJahr}${aKat === 'alle' ? '' : `, ${esc(kategorie(aKat).kurz)}`}</span><b>${centZuEuro(summe)}</b></div><div class="card"><span class="sample">Ohne Foto vom Beleg</span><b>${ohneFoto}</b></div></div>
+  <div class="chips" style="margin-bottom:14px">${js.map(j => `<button type="button" class="chip ${j === aJahr ? 'on' : ''}" data-ajahr="${j}">${j}</button>`).join('')}<span class="chipluecke"></span><button type="button" class="chip ${aKat === 'alle' ? 'on' : ''}" data-akat="alle">Alle</button>${kats.map(k => `<button type="button" class="chip ${aKat === k.k ? 'on' : ''}" data-akat="${k.k}">${esc(k.kurz)}</button>`).join('')}</div>
+  ${liste.length ? `<div class="scroll"><table class="liste"><thead><tr><th>Wofür</th><th>Kategorie</th><th>Datum</th><th>Bezahlt</th><th>Beleg</th><th class="betrag">Betrag</th></tr></thead><tbody>${liste.map(s => {
+    const a = aktuell(s), k = kategorie(a.kategorie);
+    return `<tr><td class="titel"><a href="#ausgaben" data-aktion="ausgabe" data-id="${s.id}">${esc(a.wofuer || k.name)}</a>${ueberGwgGrenze(a) ? ' <span class="pill bad">über 1.000 €</span>' : ''}</td><td class="unter">${esc(k.kurz)} · Kennzahl ${k.kz}</td><td data-l="Datum">${esc(datumText(a.datum))}</td><td data-l="Bezahlt">${a.bezahlt ? esc(bezahltText(a.bezahlt)) : '<span class="leise">—</span>'}</td><td data-l="Beleg">${a.foto ? '<span class="gut">Foto</span>' : '<span class="fehltleise">fehlt</span>'}</td><td class="betrag">${centZuEuro(Number(a.betragCent) || 0)}</td></tr>`;
+  }).join('')}</tbody></table></div>` : `<p class="leer">${imJahr.length ? 'Keine Ausgabe in dieser Auswahl.' : `Noch keine Ausgaben für ${aJahr}. Trag sie mit „+ Ausgabe“ ein, die Miete mit „+ Miete“.`}</p>`}`;
+};
+
+// Fenster für eine neue oder bestehende Ausgabe. vorgabe: Werte für eine neue (z. B. Miete).
+function ausgabeDialog(id = null, vorgabe = {}, schluessel = null) {
+  const alt = id ? aSatz(id) : null;
+  if (id && !alt) return false;
+  const a = alt ? aktuell(alt) : { datum: heuteISO(), betragCent: null, wofuer: '', kategorie: '', bezahlt: '', foto: null, mieteMonat: null, ...vorgabe };
+  const miete = a.kategorie === 'miete' && a.mieteMonat ? mieteVorschlag(D, a.mieteMonat) : null;
+  const f = dialog(`<h2 style="margin:0 0 12px">${alt ? 'Ausgabe ändern' : 'Neue Ausgabe'}</h2>
+  <div class="form"><label class="w">Wofür<input name="wofuer" required value="${esc(a.wofuer)}" placeholder="z. B. Massageöl"></label>
+  <label>Datum (bezahlt am)<input name="datum" type="date" required value="${esc(a.datum)}"></label>
+  <label>Betrag €<input name="betrag" inputmode="decimal" required value="${esc(euroFeld(a.betragCent))}"></label>
+  <div class="w spalte"><span class="kopfzeile"><label for="ausgKat">Kategorie</label><button type="button" class="btn sm" id="wieLetztes">Wie letztes Mal</button></span><select id="ausgKat" name="kategorie" required><option value="">bitte wählen</option>${KATEGORIEN.map(k => `<option value="${k.k}" ${a.kategorie === k.k ? 'selected' : ''}>${esc(k.name)} · ${k.kz}</option>`).join('')}</select></div>
+  <label class="w">Bezahlt<select name="bezahlt">${BEZAHLT.map(([k, l]) => `<option value="${k}" ${(a.bezahlt || '') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+  <div class="w"><span class="kopfzeile">Foto vom Beleg</span>${fotoWahl()}</div>${a.foto ? `<details class="w"><summary class="sample" style="cursor:pointer">Gespeichertes Foto (ein neues ersetzt es)</summary><img class="foto" src="${a.foto}" alt="Foto vom Beleg"></details>` : ''}
+  <p class="w sample ausghinweis" id="ausgHinweis"></p></div>
+  <div class="save">${alt ? '<button class="btn" type="button" id="ausgWeg">Entfernen</button>' : ''}<button class="btn" value="abbrechen" formnovalidate>Abbrechen</button><button class="btn pri" value="ok">${alt ? 'Speichern' : 'Eintragen'}</button></div>`, async f => {
+    const fd = new FormData(f);
+    const betragCent = euroZuCent(fd.get('betrag'));
+    if (betragCent == null) { toast('Der Betrag ist keine gültige Zahl (z. B. 64,90).', true); return false; }
+    const k = String(fd.get('kategorie'));
+    const daten = {
+      datum: String(fd.get('datum')),
+      betragCent,
+      wofuer: String(fd.get('wofuer') || '').trim(),
+      kategorie: k,
+      bezahlt: String(fd.get('bezahlt') || ''),
+      foto: (await gewaehltesBild(f)) || a.foto || null,
+      mieteMonat: k === 'miete' ? a.mieteMonat || null : null,
+    };
+    if (alt && JSON.stringify(daten) === JSON.stringify(aktuell(alt))) { toast('Nichts geändert.'); return; }
+    await speichern([alt ? neueFassung(alt, daten) : neuerDatensatz('ausgabe', daten)]);
+    aJahr = Number(daten.datum.slice(0, 4));
+    toast(alt ? 'Ausgabe geändert.' : 'Ausgabe eingetragen.');
+    zeigen();
+  });
+  // Der Hinweis hat immer seinen Platz, damit beim Wechsel der Kategorie nichts springt.
+  const hinweis = () => {
+    const c = euroZuCent(f.betrag.value);
+    const h = f.querySelector('#ausgHinweis');
+    h.classList.remove('fehlertext');
+    if (f.kategorie.value === 'geraete' && c != null && c > GWG_GRENZE_CENT) { h.innerHTML = 'Über 1.000 € wird ein Gerät abgeschrieben. Das kann das Tool noch nicht: bitte Bescheid geben.'; h.classList.add('fehlertext'); }
+    else if (f.kategorie.value === 'miete' && miete) h.innerHTML = `Miete ${esc(monatText(miete.monat))}: ${mieteRechnung(miete)}`;
+    else if (f.kategorie.value) h.textContent = `Zählt zur Kennzahl ${kategorie(f.kategorie.value).kz}: ${kennzahlName(kategorie(f.kategorie.value).kz)}.`;
+    else h.textContent = 'Die Kategorie bestimmt die Kennzahl in der Steuererklärung.';
+    f.querySelector('#wieLetztes').disabled = !(f.kategorie.value && letzteAusgabe(D, f.kategorie.value));
+  };
+  f.kategorie.addEventListener('change', hinweis);
+  f.betrag.addEventListener('input', hinweis);
+  f.querySelector('#wieLetztes').onclick = () => {
+    const l = letzteAusgabe(D, f.kategorie.value);
+    if (!l) return;
+    f.wofuer.value = l.wofuer || '';
+    f.betrag.value = euroFeld(l.betragCent);
+    f.bezahlt.value = l.bezahlt || '';
+    hinweis(); entwurfBald();
+  };
+  const weg = f.querySelector('#ausgWeg');
+  if (weg) weg.onclick = async () => {
+    if (!await frage({ titel: 'Ausgabe entfernen?', text: 'Sie zählt dann nicht mehr zur Jahresabrechnung.', ja: 'Entfernen', gefahr: true })) return;
+    await speichern([neueFassung(alt, { ...aktuell(alt), storniert: true })]);
+    f._entwurf?.fertig();
+    $('#dlg').close(); toast('Ausgabe entfernt.'); zeigen();
+  };
+  hinweis();
+  entwurfEinrichten(f, {
+    schluessel: schluessel || `ausgabe/${id || neueId()}`, art: 'ausgabe', daten: { id, vorgabe },
+    anzeige: f => ({ titel: f.wofuer.value.trim() || 'Ausgabe', unter: alt ? 'Ausgabe ändern' : 'Neue Ausgabe' }),
+  });
+  setTimeout(hinweis, 0);
+}
+
+const mieteAusgabe = m => { const v = mieteVorschlag(D, m); return { kategorie: 'miete', mieteMonat: m, wofuer: `Miete ${monatText(m)}`, betragCent: v.cent }; };
+
+// Miete für einen Monat wählen; danach öffnet sich das Fenster der Ausgabe mit dem berechneten Betrag.
+function mieteDialog() {
+  const pr = praxisDaten(D);
+  if (!pr.mieteFixCent && !pr.mieteProzent) {
+    toast('Bitte zuerst in den Praxis-Daten eintragen, wie sich die Miete berechnet.', true);
+    location.hash = '#praxis';
+    return;
+  }
+  const vormonat = plusMonat(heuteISO().slice(0, 7), -1);
+  const eingetragen = new Set(gueltig(D, 'ausgabe').map(aktuell).filter(x => x.kategorie === 'miete').map(x => x.mieteMonat));
+  const monate = Array.from({ length: 14 }, (_, i) => plusMonat(vormonat, 1 - i));
+  const wahl = mieteOffen(D, heuteISO())[0] || (eingetragen.has(vormonat) ? monate[0] : vormonat);
+  const f = dialog(`<h2 style="margin:0 0 12px">Miete eintragen</h2><div class="form"><label class="w">Für den Monat<select name="monat">${monate.map(m => `<option value="${m}" ${m === wahl ? 'selected' : ''}>${esc(monatText(m))}${eingetragen.has(m) ? ' (schon eingetragen)' : ''}</option>`).join('')}</select></label>
+  <p class="w" id="mieteText"></p><p class="w sample">Fixbetrag und Anteil stehen in den <a href="#praxis">Praxis-Daten</a>. Gezählt werden die Behandlungen in der Praxis, ohne Hausbesuche und Stornos.</p></div>${dialogKnoepfe('Weiter')}`, () => {
+    setTimeout(() => ausgabeDialog(null, mieteAusgabe(f.monat.value)), 0);
+  });
+  const zeig = () => { f.querySelector('#mieteText').innerHTML = mieteRechnung(mieteVorschlag(D, f.monat.value)); };
+  f.monat.onchange = zeig; zeig();
+}
+
+// ----- Jahresabrechnung -----
+
+let jJahr = null;
+
+SEITEN.jahr = () => {
+  const js = geldJahre(D, heuteISO());
+  if (!js.includes(jJahr)) jJahr = Number(heuteISO().slice(0, 4));
+  const j = jahresabrechnung(D, jJahr);
+  const max = Math.max(1, ...j.proMonat.map(m => m.heilmassage + m.gewerblich));
+  const offenCent = j.offeneUeberweisungen.reduce((a, o) => a + o.betragCent, 0);
+  const zeile = (kz, text, cent, klasse = '') => `<tr class="${klasse}"><td>${kz ? `<b>${kz}</b>` : ''}</td><td>${esc(text)}</td><td class="r">${centZuEuro(cent)}</td></tr>`;
+  const besser = w => (j.pauschale.moeglich && j.guenstiger === w && j.unterschiedCent > 0 ? `<span class="pill ok">günstiger um ${centZuEuro(j.unterschiedCent)}</span>` : '');
+  return `<div class="spread"><div><h1>Jahresabrechnung ${jJahr}</h1><p class="sub">Einnahmen-Ausgaben-Rechnung: Es zählt, was im Jahr bezahlt wurde.</p></div><button class="btn" type="button" data-aktion="excel">Excel herunterladen</button></div>
+  <div class="chips" style="margin-bottom:14px">${js.map(x => `<button type="button" class="chip ${x === jJahr ? 'on' : ''}" data-jjahr="${x}">${x}</button>`).join('')}</div>
+  <div class="summen drei"><div class="card"><span class="sample">Einnahmen</span><b>${centZuEuro(j.einnahmenCent)}</b></div><div class="card"><span class="sample">Ausgaben</span><b>${centZuEuro(j.ausgabenCent)}</b></div><div class="card"><span class="sample">Gewinn vor Freibetrag</span><b>${centZuEuro(j.gewinnCent)}</b></div></div>
+  ${j.offeneUeberweisungen.length ? `<div class="hint" style="margin-top:10px"><div><b>Noch offen: ${j.offeneUeberweisungen.length === 1 ? '1 Überweisung' : `${j.offeneUeberweisungen.length} Überweisungen`}, ${centZuEuro(offenCent)}</b><span>Sie zählen erst in dem Jahr, in dem das Geld eingeht. <a href="#rechnungen">Zu den offenen Überweisungen</a></span></div></div>` : ''}
+  ${j.geraeteUeberGrenze.length ? `<div class="hint bad" style="margin-top:10px"><div><b>Gerät über 1.000 €</b><span>${j.geraeteUeberGrenze.map(a => esc(a.wofuer)).join(', ')}: muss über mehrere Jahre abgeschrieben werden. Das kann das Tool noch nicht, die Zahlen unten stimmen deshalb nicht.</span></div></div>` : ''}
+  <div class="jahrzwei">
+  <div><h2>Einnahmen pro Monat</h2><div class="monate" role="img" aria-label="Einnahmen pro Monat">${j.proMonat.map((m, i) => `<div title="${esc(MONATE[i])}: ${esc(centZuEuro(m.heilmassage + m.gewerblich))}"><i class="gew" style="height:${(m.gewerblich / max * 100).toFixed(2)}%"></i><i style="height:${(m.heilmassage / max * 100).toFixed(2)}%"></i></div>`).join('')}</div>
+  <div class="monatsnamen">${MONATE.map(m => `<span>${esc(m.slice(0, 3))}</span>`).join('')}</div>
+  <div class="legende"><span>Heilmassage (mit Verordnung)</span><span class="gew">gewerblich</span></div></div>
+  <div><h2>Einnahmen nach Art</h2><table class="kz"><tbody>
+  ${zeile('', 'Heilmassage (mit Verordnung)', j.nachArt.heilmassage)}${zeile('', 'Massage ohne Verordnung', j.nachArt.gewerblich)}${j.nachArt.klein ? zeile('', 'Kleinbetragsrechnungen ohne Akte', j.nachArt.klein) : ''}${j.nachArt.hausbesuch ? zeile('', 'Hausbesuch-Zuschläge', j.nachArt.hausbesuch) : ''}
+  ${zeile('', 'Summe', j.einnahmenCent, 'end')}</tbody></table>
+  <p class="sample">Umsatz ohne Verordnung für die Kleinunternehmergrenze: ${centZuEuro(j.grenze.cent)} von ${centZuEuro(j.grenze.grenzeCent)} (${j.grenze.prozent} %).</p></div></div>
+  <h2>Zwei Wege für die Steuererklärung</h2>
+  <div class="jahrzwei">
+  <div class="card weg ${besser('e1a') ? 'besser' : ''}"><div class="spread"><b>Weg 1: alle Ausgaben <span class="nw">(Formular E1a)</span></b>${besser('e1a')}</div>
+  <table class="kz"><thead><tr><th>Kennzahl</th><th>Bezeichnung</th><th class="r">Betrag</th></tr></thead><tbody>
+  ${j.e1a.zeilen.map(([kz, c]) => zeile(kz, kennzahlName(kz), c)).join('')}
+  ${zeile('', 'Gewinn', j.e1a.gewinnCent, 'end')}${zeile('', `Grundfreibetrag ${GRUNDFREIBETRAG_PROZENT} %`, -j.e1a.freibetragCent)}${zeile('', 'Gewinn nach Freibetrag', j.e1a.ergebnisCent, 'end')}</tbody></table></div>
+  <div class="card weg ${besser('pauschale') ? 'besser' : ''}"><div class="spread"><b>Weg 2: Pauschale für Kleinunternehmen <span class="nw">(E1a-K)</span></b>${besser('pauschale')}</div>
+  ${j.pauschale.moeglich ? `<table class="kz"><thead><tr><th></th><th>Bezeichnung</th><th class="r">Betrag</th></tr></thead><tbody>
+  ${zeile('', 'Einnahmen', j.pauschale.einnahmenCent)}${zeile('', `Pauschale ${PAUSCHALE_PROZENT} % (Dienstleistung, höchstens ${centZuEuro(PAUSCHALE_HOECHST_CENT)})`, -j.pauschale.pauschaleCent)}${zeile('', 'SVS-Beiträge', -j.pauschale.svsCent)}
+  ${zeile('', 'Gewinn', j.pauschale.gewinnCent, 'end')}${zeile('', `Grundfreibetrag ${GRUNDFREIBETRAG_PROZENT} %`, -j.pauschale.freibetragCent)}${zeile('', 'Gewinn nach Freibetrag', j.pauschale.ergebnisCent, 'end')}</tbody></table>
+  <p class="sample">Miete, Material, Fahrten und Geräte sind in der Pauschale schon enthalten. Wer die Pauschale freiwillig wieder verlässt, kann sie drei Jahre lang nicht wählen.</p>` : '<p>Nicht möglich: Der Umsatz ohne Verordnung liegt über der Kleinunternehmergrenze samt Toleranz.</p>'}</div></div>
+  <p class="sample" style="margin-top:16px">Der Gewinn nach Freibetrag kommt in die Steuererklärung; die Einkommensteuer rechnet das Finanzamt mit allen Einkünften. Kennzahlen laut Formular des Finanzministeriums 2025, vor der Abgabe für das jeweilige Jahr prüfen.</p>`;
+};
+
+function excelHerunterladen() {
+  herunterladen(xlsx(jahresBlaetter(D, jJahr)), `Jahresabrechnung-${jJahr}.xlsx`);
+  toast('Excel-Datei heruntergeladen.');
+}
+
+// Überweisung eingegangen: Das Datum zählt für die Jahresabrechnung.
+function uewEingangDialog(id) {
+  const s = nachId.get(id);
+  if (!s) return;
+  const b = aktuell(s);
+  dialog(`<h2 style="margin:0 0 12px">Überweisung eingegangen</h2><p>${esc(name(pd(b.personId) || {}))}, Termin vom ${esc(datumText(b.datum))}, ${esc(centZuEuro((b.preisCent || 0) + (b.hausbesuchCent || 0)))}</p>
+  <div class="form"><label>Eingegangen am<input name="am" type="date" required value="${heuteISO()}"></label><p class="sample" style="align-self:end">Für die Jahresabrechnung zählt dieser Tag.</p></div>${dialogKnoepfe('Eingegangen')}`, async f => {
+    await speichern([neueFassung(s, { ...aktuell(s), uewEingegangen: true, uewEingangAm: f.am.value })]);
+    toast('Überweisung als eingegangen markiert.'); zeigen();
+  });
+}
+
 // ----- Praxis-Daten -----
 
 const PRAXIS_FELDER = [
@@ -1841,6 +2035,10 @@ SEITEN.praxis = () => {
   ${PREIS_FELDER.map(([k, l]) => `<label>${l} (€)<input name="preis_${k}" inputmode="decimal" value="${esc(euroFeld(pr.preise[k]))}"></label>`).join('')}
   <label>Behandlungsdauer (Min.)<input name="dauerMin" type="number" min="1" max="600" value="${esc(pr.dauerMin)}"></label>
   <label>Hausbesuch-Zuschlag (€)<input name="hausbesuch" inputmode="decimal" value="${esc(euroFeld(pr.hausbesuchCent))}"></label>
+  <h3>Miete</h3>
+  <label>Fixbetrag pro Monat (€)<input name="mieteFix" inputmode="decimal" value="${esc(euroFeld(pr.mieteFixCent))}"></label>
+  <label>Anteil an den Behandlungen (%)<input name="mieteProzent" inputmode="decimal" value="${esc(String(pr.mieteProzent).replace('.', ','))}"></label>
+  <p class="sample w">Daraus schlägt das Tool unter <a href="#ausgaben">Ausgaben</a> jeden Monat die Miete vor: Fixbetrag plus Anteil an den Behandlungen in der Praxis, ohne Hausbesuche und Stornos.</p>
   <h3>Kalender</h3>
   <label>Termindauer (Min.)<input name="terminMin" type="number" min="5" max="600" value="${esc(pr.terminMin)}"></label>
   <p class="sample" style="align-self:end">Vorgabe für neue Termine im Kalender, samt Puffer. Die freien Plätze werden damit gezählt. Die Behandlungsdauer ist die Vorgabe für die erste Behandlung einer Serie, danach gilt die Dauer der letzten Behandlung. Auf den Belegen wird mit Heilmassage auf die Dauer der Behandlung aufgefüllt.</p>
@@ -1869,6 +2067,12 @@ async function praxisSpeichern(f) {
   const terminMin = Number(fd.get('terminMin'));
   if (!Number.isInteger(terminMin) || terminMin < 5 || terminMin > 600) throw new Error('Die Termindauer muss eine ganze Zahl in Minuten sein (5 bis 600).');
   daten.terminMin = terminMin;
+  const mf = euroZuCent(fd.get('mieteFix') || '0');
+  if (mf == null) throw new Error('Der Fixbetrag der Miete ist keine gültige Zahl.');
+  daten.mieteFixCent = mf;
+  const mp = Number(String(fd.get('mieteProzent') || '0').replace(',', '.'));
+  if (!(mp >= 0 && mp <= 100)) throw new Error('Der Anteil der Miete muss zwischen 0 und 100 % liegen.');
+  daten.mieteProzent = mp;
   const hb = euroZuCent(fd.get('hausbesuch'));
   if (hb == null) throw new Error('Der Hausbesuch-Zuschlag ist keine gültige Zahl.');
   daten.hausbesuchCent = hb;
@@ -2393,6 +2597,8 @@ document.addEventListener('click', async e => {
   }
   const tab = e.target.closest('[data-tab]');
   if (tab) { aktTab = tab.dataset.tab; stammEdit = false; akteInhaltNeu(); return; }
+  const gf = e.target.closest('[data-ajahr], [data-akat], [data-jjahr]');
+  if (gf) { if (gf.dataset.ajahr) aJahr = Number(gf.dataset.ajahr); if (gf.dataset.akat) aKat = gf.dataset.akat; if (gf.dataset.jjahr) jJahr = Number(gf.dataset.jjahr); zeigen(); return; }
   const rf = e.target.closest('[data-rfilter]');
   if (rf) { rFilter = rf.dataset.rfilter; zeigen(); return; }
   const fi = e.target.closest('[data-filter]');
@@ -2433,11 +2639,12 @@ document.addEventListener('click', async e => {
     }
     else if (k === 'stammAendern') { stammEdit = true; akteInhaltNeu(); }
     else if (RECHNUNG_AKTIONEN[k]) await RECHNUNG_AKTIONEN[k](a);
-    else if (k === 'uewEingegangen') {
-      const b = nachId.get(a.dataset.id);
-      await speichern([neueFassung(b, { ...aktuell(b), uewEingegangen: true })]);
-      toast('Überweisung als eingegangen markiert.'); zeigen();
-    }
+    else if (k === 'uewEingegangen') uewEingangDialog(a.dataset.id);
+    else if (k === 'ausgabeNeu') ausgabeDialog();
+    else if (k === 'ausgabe') { e.preventDefault(); ausgabeDialog(a.dataset.id); }
+    else if (k === 'mieteNeu') mieteDialog();
+    else if (k === 'mieteEintragen') ausgabeDialog(null, mieteAusgabe(a.dataset.monat));
+    else if (k === 'excel') excelHerunterladen();
     else if (k === 'stammAbbrechen') {
       const sf = $('#stammForm');
       const sk = entwurfSchluessel('stamm', sf.dataset.pid);
