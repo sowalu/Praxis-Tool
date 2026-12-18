@@ -46,6 +46,7 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
+a{color:inherit}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .app{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100%}
 nav{background:var(--side);color:var(--sideink);padding:20px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;z-index:5;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent}
@@ -101,6 +102,7 @@ td a,.hint a{color:inherit;font-weight:600}
 .search{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .search input{flex:1 1 220px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);font-size:16px}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:600px){.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}.chip{flex:none}}
 .chip{border:1px solid var(--line);background:var(--bg);border-radius:20px;padding:6px 14px;min-height:40px;font-weight:500}
 .chip.on{background:var(--side);color:var(--onside);border-color:var(--side)}
 .head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start;background:var(--pane);border-radius:16px;padding:18px 20px;margin-bottom:16px}
@@ -197,7 +199,6 @@ dialog::backdrop{background:rgba(10,20,22,.5)}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 @media(max-width:900px){.grid2,.work{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}nav{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;padding:8px;height:auto;gap:2px}nav .brand{display:none}nav{scrollbar-width:none;scrollbar-gutter:auto}nav a{flex:none;padding:10px 12px;gap:6px}nav .foot{display:none}.bbody{grid-template-columns:minmax(0,1fr)}.form{grid-template-columns:minmax(0,1fr)}.paper .two{grid-template-columns:minmax(0,1fr)}details.beh summary{grid-template-columns:minmax(0,1fr) auto}details.beh summary .ds{grid-column:1/-1;order:3}}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 
 .fig-v{--m:url(bilder/figur-vorne.png)}
 .fig-h{--m:url(bilder/figur-hinten.png)}
@@ -327,6 +328,7 @@ dialog.breit{max-width:980px}
 .rgrid{position:relative}
 .rgrid .zeit{font-size:12px;color:var(--mute);text-align:right;padding-right:5px}
 .rgrid .zeit div{height:var(--h);transform:translateY(-7px)}
+.rgrid .zeit div:first-child{transform:none}
 .ktag{position:relative;border-left:1px solid var(--line);background:var(--zu);cursor:copy}
 .ktag.unbekannt{background:var(--arbeit)}
 .ktag .az{position:absolute;left:0;right:0;background:var(--arbeit);pointer-events:none}
@@ -388,8 +390,6 @@ dialog.frage h2{margin-top:0}
 .uebersicht th{font-weight:400;color:var(--mute);text-align:start;padding:5px 16px 5px 0;white-space:nowrap;vertical-align:top}
 .uebersicht td{padding:5px 0}
 .uebersicht tr+tr>*{border-top:1px solid var(--line)}
-@media(min-width:601px){#uewListe .zahl{text-align:right}}
-@media(max-width:600px){#uewListe td.nurpc{display:none}}
 
 /* Serie planen */
 .ev.plan,.planf{--c:var(--plan)}
@@ -412,33 +412,56 @@ dialog.frage h2{margin-top:0}
 .fehlt{outline:3px solid var(--bad);outline-offset:1px;animation:fehltBlink .45s ease-in-out 3}
 @keyframes fehltBlink{50%{outline-color:transparent}}
 @media(prefers-reduced-motion:reduce){.fehlt{animation:none}}
-/* KundInnen-Liste: am PC Tabelle, am Handy ein Block pro Person */
+/* Listen: eine Gestaltung für alle Listen. Am PC eine Tabelle, am Handy ein Block pro Eintrag.
+   Rollen der Zellen: .titel (fett, mit Link: ganze Zeile anklickbar), .unter (leise Zeile darunter),
+   .betrag (rechts, fett), .knopf (Knopf in der Zeile), td[data-l] (Feld mit kleiner Beschriftung am Handy),
+   .nurpc und .nurhandy (nur dort sichtbar). */
 tr[hidden]{display:none!important}
-.akten .kurz,.akten td[data-l=Serie] small{display:none}
+.liste{--linie:1.5px solid color-mix(in srgb,var(--gold) 55%,var(--bg))}
+.liste th,.liste td{border-bottom:var(--linie);vertical-align:middle}
+.liste tbody tr{position:relative}
+.liste tbody tr:has(.titel a):hover{background:color-mix(in srgb,var(--gold) 9%,transparent)}
+.liste .titel{font-weight:700}
+.liste .titel a{color:var(--ink);font-weight:700;text-decoration:none}
+.liste .titel a::after{content:"";position:absolute;inset:0}
+.liste .titel .pill{font-size:12px;vertical-align:2px;margin-left:4px}
+.liste .leise,.liste .titel a.leise{color:var(--mute)}
+.liste .unter{color:var(--mute)}
+.liste .betrag{text-align:right;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.liste th.betrag{font-weight:600}
+.liste .knopf{position:relative;z-index:1;text-align:right;white-space:nowrap}
+.liste .knopf a,.liste td[data-l] a{position:relative;z-index:1}
+.liste tr.summe td{border-bottom:0}
+.liste tr.summe .titel{font-weight:600}
+.liste .nurhandy{display:none}
+.liste td[data-l=Serie] small{display:none}
 @media(max-width:600px){
-.akten thead{display:none}
-.akten,.akten tbody{display:block}
-.akten tbody{border-top:1.5px solid color-mix(in srgb,var(--gold) 55%,transparent)}
-.akten tr{display:grid;grid-template-columns:8.2em minmax(0,1fr) auto;grid-template-areas:"n n p" "k k p" "z s p";column-gap:10px;position:relative;padding:14px 4px;border-bottom:1.5px solid color-mix(in srgb,var(--gold) 55%,transparent)}
-.akten tr::after{content:"›";grid-area:p;grid-row:1/-1;align-self:center;color:var(--gold);font-size:26px;font-weight:300;line-height:1}
-.akten td{border:0;padding:0}
-.akten td:empty{display:none}
-.akten td[data-l=Geburtsdatum],.akten td[data-l=Kasse]{display:none}
-.akten td[data-l=Name]{grid-area:n;font-size:19px;font-weight:700;line-height:1.25}
-.akten td[data-l=Name] a{text-decoration:none}
-.akten td[data-l=Name] a::after{content:"";position:absolute;inset:0}
-.akten td[data-l=Name] .pill{font-size:12px;vertical-align:2px;margin-left:4px}
-.akten td.kurz{display:block;grid-area:k;font-size:14px;color:var(--mute)}
-.akten td.kurz:empty,.akten td[data-l=Serie]:empty,.akten td[data-l=Zuletzt]:empty{display:none}
-.akten td[data-l=Zuletzt],.akten td[data-l=Serie]{margin-top:6px;font-size:14.5px;font-weight:500;white-space:nowrap}
-.akten td[data-l=Zuletzt]{grid-area:z}
-.akten td[data-l=Serie]{grid-area:s;display:flex;flex-wrap:wrap;align-items:center;gap:0 7px}
-.akten td[data-l=Zuletzt]::before,.akten td[data-l=Serie]::before{display:block;font-size:12px;font-weight:400;color:var(--mute);line-height:1.2}
-.akten td[data-l=Zuletzt]::before{content:"zuletzt behandelt"}
-.akten td[data-l=Serie]::before{content:"Serie";flex-basis:100%}
-.akten td[data-l=Serie] .counter{gap:2px}
-.akten td[data-l=Serie] .counter i{width:11px;height:11px}
-.akten td[data-l=Serie] small{display:inline;font-size:13px;font-weight:400;color:var(--mute)}
+.liste thead{display:none}
+.liste,.liste tbody{display:block}
+.liste tbody{border-top:var(--linie)}
+.liste tr{display:grid;grid-template-columns:8.2em minmax(0,1fr) auto auto;column-gap:10px;padding:14px 4px;border-bottom:var(--linie)}
+.liste tr:has(.titel a)::after{content:"›";grid-column:4;grid-row:1/span 3;align-self:center;color:var(--gold);font-size:26px;font-weight:300;line-height:1}
+.liste td,.liste th{border:0;padding:0;font-size:14.5px}
+.liste td:empty,.liste .nurpc{display:none}
+.liste .nurhandy{display:revert}
+.liste td.nurhandy{display:block}
+.liste .titel{grid-column:1/3;grid-row:1;font-size:19px;line-height:1.25}
+.liste .betrag{grid-column:3;grid-row:1;font-size:17px;align-self:baseline}
+.liste .unter{grid-column:1/4;grid-row:2;font-size:14px}
+.liste td[data-l]{grid-row:3;margin-top:6px;font-weight:500}
+.liste td[data-l]::before{content:attr(data-l);display:block;font-size:12px;font-weight:400;color:var(--mute);line-height:1.3}
+.liste td[data-l="zuletzt behandelt"]{order:-1}
+.liste tr:has(.knopf)::after{content:none}
+.liste.drei tr{grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+.liste .knopf{grid-column:3;grid-row:3;align-self:end;margin-top:6px}
+.liste tr.summe{border-bottom:0;padding-top:12px}
+.liste tr.summe .titel{grid-column:1/3;font-size:15px;color:var(--mute)}
+.liste td[data-l=Serie]{display:flex;flex-wrap:wrap;align-items:center;gap:0 7px;white-space:nowrap}
+.liste td[data-l=Serie]::before{flex-basis:100%}
+.liste td[data-l=Serie] .counter{gap:2px}
+.liste td[data-l=Serie] .counter i{width:11px;height:11px}
+.liste td[data-l=Serie] small{display:inline;font-size:13px;font-weight:400;color:var(--mute)}
+.liste td[data-l]:empty{display:none}
 }
 
 /* Fenster Verordnung */
@@ -458,3 +481,22 @@ tr[hidden]{display:none!important}
 .fotowahl .fotoname{flex-basis:100%}
 @media (hover:hover) and (pointer:fine){.fotowahl .kamera{display:none}}
 .fotozeile{display:flex;flex-direction:column;gap:6px;font-weight:500}
+
+/* Kopf einer Seite: Knöpfe auf Höhe der Überschrift, am Handy mit Abstand zum Inhalt darunter */
+.spread:has(>div>h1){align-items:flex-start}
+@media(max-width:600px){.spread:has(>div>h1)>:not(div){margin-bottom:16px}}
+/* Knöpfe oben in der Akte: am Handy Zähler, dann „Behandlung beginnen“ breit, dann die drei „+“ in einer Reihe */
+@media(max-width:600px){
+.aktknoepfe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%}
+.aktknoepfe>.counter{grid-column:1/-1}
+.aktknoepfe>.btn.pri{grid-column:1/-1;text-align:center}
+.aktknoepfe>button.btn{font-size:14px;padding:8px 4px;line-height:1.2}
+}
+/* Reiterleiste am Handy: Verlauf an den Rändern, wenn es dort weitergeht */
+@media(max-width:760px){
+nav::before,nav::after{content:"";position:sticky;flex:none;width:28px;align-self:stretch;pointer-events:none;opacity:0;transition:opacity .15s;z-index:1}
+nav::before{left:-8px;margin-right:-28px;margin-left:-8px;background:linear-gradient(to right,var(--side),transparent)}
+nav::after{right:-8px;margin-left:-28px;margin-right:-8px;background:linear-gradient(to left,var(--side),transparent)}
+nav.mehrlinks::before,nav.mehrrechts::after{opacity:1}
+}
+#praxisForm textarea{field-sizing:content;resize:vertical}
