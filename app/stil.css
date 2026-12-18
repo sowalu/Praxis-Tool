@@ -219,7 +219,9 @@ nav .mobil{display:none}
 .karten{gap:16px}
 .ctitle{display:flex;align-items:center;gap:8px;margin:0 0 12px}
 .ctitle h2{margin:0}
-.info{flex:none;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--mute);background:none;color:var(--mute);font:italic 700 15px/1 Georgia,serif;padding:0;cursor:pointer}
+/* Sichtbar klein, die Tippfläche ist durch ::after größer. */
+.info{position:relative;flex:none;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--mute);background:none;color:var(--mute);font:italic 700 12px/1 Georgia,serif;padding:0;cursor:pointer}
+.info::after{content:"";position:absolute;inset:-12px}
 .info.on{background:var(--side);color:var(--onside);border-color:var(--side)}
 .infotext{font-size:15px;color:var(--mute);background:var(--bg);border-radius:10px;padding:10px 12px;margin:0 0 12px}
 .infotext p{margin:0 0 6px}.infotext p:last-child{margin:0}
@@ -438,3 +440,16 @@ tr[hidden]{display:none!important}
 .akten td[data-l=Serie] .counter i{width:11px;height:11px}
 .akten td[data-l=Serie] small{display:inline;font-size:13px;font-weight:400;color:var(--mute)}
 }
+
+/* Fenster Verordnung */
+.form .kopfzeile{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px;color:var(--mute);font-weight:600}
+.form .kopfzeile a{color:var(--ink);font-weight:600}
+.form .kopfzeile>span{width:calc(3.5em + 52px);text-align:left}
+.form .zwei.immer{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form #bewBox.aus{opacity:.45}
+.form label.haken{flex-direction:row;align-items:center;gap:10px;font-size:16px;color:var(--ink);font-weight:500;min-height:44px}
+.form label.haken input{width:22px;height:22px;min-height:0;margin:0}
+.vo-form .lrow{display:grid;grid-template-columns:minmax(0,1fr) 3.5em 44px;gap:8px}
+.vo-form .lrow .btn{min-height:44px}
+.form .btn.datei{display:inline-flex;align-items:center;gap:8px;flex-direction:row;font-size:16px;color:var(--ink);cursor:pointer}
+.form .btn.datei input{position:absolute;width:1px;height:1px;opacity:0}
