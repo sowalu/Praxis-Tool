@@ -502,3 +502,9 @@ nav.mehrlinks::before,nav.mehrrechts::after{opacity:1}
 #praxisForm textarea{field-sizing:content;resize:vertical}
 /* Nachschlage-Tabellen (Kassen-Info): am Handy Beschriftung links, Wert rechts */
 @media(max-width:600px){.stack{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+/* Abgesagte und verschobene Termine im Verlauf: leise Zeile zwischen den Behandlungen */
+.terminzeile{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 16px;border:1.5px dashed var(--line);border-radius:14px;color:var(--mute);font-size:15px}
+.terminzeile b{color:var(--mute)}
+.terminzeile.abgesagt b{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--bad) 60%,transparent)}
+.terminzeile small{font-size:13px}
+@media(max-width:760px){.terminzeile{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px}.terminzeile span:not(.pill){grid-column:1/-1;order:3}}
