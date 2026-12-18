@@ -22,6 +22,7 @@ import {
 import {
   WOCHENTAGE, WOCHENTAGE_KURZ, MONATE, plusTage, plusMonate, wochentag, montagVon, minuten, uhrzeit, kalenderwoche, monatsRaster,
   arbeitszeiten, luecken, freiePlaetze, innerhalb, terminDauer, terminSpanne, ueberschneidungen, terminNummern,
+  istAbgesagt, verschiebung, terminVerlauf,
 } from './kalender.js';
 
 const $ = s => document.querySelector(s);
@@ -368,7 +369,7 @@ const istCal = t => t.quelle === 'cal.com';
 const kalTermine = iso => D.filter(s => s.art === 'termin' && aktuell(s).datum === iso && !aktuell(s).calVerschobenAuf)
   .sort((a, b) => (aktuell(a).uhrzeit || '').localeCompare(aktuell(b).uhrzeit || ''));
 const kalZeiten = iso => arbeitszeiten(meta.calArbeitszeiten, iso);
-const abgesagteTermine = () => D.filter(s => s.art === 'termin' && aktuell(s).storniert && !aktuell(s).calVerschobenAuf);
+const abgesagteTermine = () => D.filter(s => s.art === 'termin' && istAbgesagt(aktuell(s)));
 const datumKurz = iso => `${WOCHENTAGE_KURZ[wochentag(iso)]} ${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`;
 
 function kalTitel() {
@@ -603,6 +604,7 @@ function kalVerschiebenFragen(s, datum, m) {
         toast(err.message, true); return false;
       }
     }
+    neuT.verschiebungen = [...(t.verschiebungen || []), verschiebung(t, neuT.datum, neuT.uhrzeit, istCal(t) ? 'cal.com' : 'tool', new Date().toISOString())];
     await speichern([neueFassung(s, neuT)]);
     kal.sel = s.id; kal.datum = neuT.datum;
     toast(istCal(t) ? 'In Cal.com verschoben.' : 'Termin verschoben.');
@@ -1033,8 +1035,10 @@ function akteInhalt(pid) {
 
 function verlaufHtml(pid) {
   const bs = behandlungenVon(pid, true);
-  if (!bs.length) return '<p class="leer">Noch keine Behandlung dokumentiert.</p>';
-  return `<div class="list">${bs.map((s, i) => {
+  const ereignisse = terminVerlauf(D, pid);
+  if (!bs.length && !ereignisse.length) return '<p class="leer">Noch keine Behandlung dokumentiert.</p>';
+  const davor = datum => { const x = []; while (ereignisse.length && ereignisse[0].datum > datum) x.push(terminZeile(ereignisse.shift())); return x.join(''); };
+  return `<div class="list">${bs.map((s, i) => davor(aktuell(s).datum) + (() => {
     const b = aktuell(s);
     const beleg = belegNummer(D, s);
     const leistung = b.leistungen.join(' + ');
@@ -1046,7 +1050,14 @@ function verlaufHtml(pid) {
     ${terminNotizAm(pid, b.datum) ? `<p class="sample">Notiz zum Termin: ${esc(terminNotizAm(pid, b.datum))}</p>` : ''}
     <div class="row" style="margin-top:10px">${b.storniert ? '' : `<a class="btn sm" href="#behandlung/${pid}/${s.id}" style="text-decoration:none">Ergänzen oder ändern</a>${belegKnopf(s)}`}${wurdeGeaendert(s) ? `<span class="sample">zuletzt geändert am ${zeitText(geaendertAm(s))}</span>` : ''}</div>
     </div>${(b.striche || []).some(x => !x.radierer) ? vorschau(b.striche) : ''}</div></details>`;
-  }).join('')}</div>`;
+  })()).join('')}${ereignisse.map(terminZeile).join('')}</div>`;
+}
+
+// Leise Zeile im Verlauf für einen abgesagten oder verschobenen Termin. Zählt nicht zur Serie.
+function terminZeile(e) {
+  const wo = e.wo === 'cal.com' ? 'in Cal.com' : 'im Tool';
+  const was = e.art === 'abgesagt' ? 'Termin abgesagt' : `verschoben${e.aufDatum ? ` auf ${datumText(e.aufDatum)}${e.aufUhrzeit ? `, ${e.aufUhrzeit}` : ''}` : ''}`;
+  return `<div class="terminzeile ${e.art}"><b>${esc(datumText(e.datum))}</b><span>${e.uhrzeit ? `${esc(e.uhrzeit)} · ` : ''}${esc(was)} <small>(${wo})</small></span><span class="pill">zählt nicht</span></div>`;
 }
 
 function verordnungenHtml(pid) {

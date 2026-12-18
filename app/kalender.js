@@ -128,3 +128,29 @@ export function terminNummern(datensaetze, heute) {
   }
   return aus;
 }
+
+// Abgesagt heißt: storniert, aber nicht wegen einer Verschiebung in Cal.com.
+export const istAbgesagt = t => Boolean(t.storniert && !t.calVerschobenAuf);
+
+// Eine Verschiebung, festgehalten am Termin: von wann auf wann, wo und wann verschoben wurde.
+export const verschiebung = (t, datum, uhrzeit, wo, am) => ({ vonDatum: t.datum, vonUhrzeit: t.uhrzeit || '', aufDatum: datum, aufUhrzeit: uhrzeit, wo, am });
+
+// Was mit den Terminen einer Person passiert ist: abgesagte Termine und Verschiebungen, neueste zuerst.
+// Verschiebungen in Cal.com selbst erkennt das Tool am Verweis des alten Termins auf den neuen.
+export function terminVerlauf(datensaetze, personId) {
+  const termine = datensaetze.filter(s => s.art === 'termin');
+  const nachUid = new Map(termine.filter(s => aktuell(s).calUid).map(s => [aktuell(s).calUid, aktuell(s)]));
+  const l = [];
+  for (const s of termine) {
+    const t = aktuell(s);
+    if (t.personId !== personId) continue;
+    for (const v of t.verschiebungen || []) l.push({ art: 'verschoben', id: s.id, datum: v.vonDatum, uhrzeit: v.vonUhrzeit, aufDatum: v.aufDatum, aufUhrzeit: v.aufUhrzeit, wo: v.wo });
+    if (t.calVerschobenAuf) {
+      const neu = nachUid.get(t.calVerschobenAuf);
+      l.push({ art: 'verschoben', id: s.id, datum: t.datum, uhrzeit: t.uhrzeit || '', aufDatum: neu ? neu.datum : '', aufUhrzeit: neu ? neu.uhrzeit || '' : '', wo: 'cal.com' });
+    } else if (istAbgesagt(t)) {
+      l.push({ art: 'abgesagt', id: s.id, datum: t.datum, uhrzeit: t.uhrzeit || '', wo: t.calAbgesagt ? 'cal.com' : 'tool' });
+    }
+  }
+  return l.sort((a, b) => (b.datum + b.uhrzeit).localeCompare(a.datum + a.uhrzeit));
+}
