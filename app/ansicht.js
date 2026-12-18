@@ -12,7 +12,7 @@ import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaf
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 import {
   TYPEN, PRAXIS_ID, praxisSatz, praxisDaten, nummerTeile, naechsteNummer, doppelteNummern, ersetztDurch, rechnungenZu, belegNummer,
-  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, ZAHLUNGSARTEN, zahlungArt, offeneUeberweisungen, belegTitel, bezahlt, berichtigungEntwurf, papierHtml, zahlungKurz,
+  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, ZAHLUNGSARTEN, zahlungArt, offeneUeberweisungen, belegTitel, bezahlt, berichtigungEntwurf, papierHtml, zahlungKurz, behandlungsDauer, dauerVorgabe,
   KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug, umsatzGewerblich, grenzeStand, TOLERANZ_PROZENT,
 } from './rechnung.js';
 import {
@@ -1162,7 +1162,7 @@ function verlaufHtml(pid) {
     const beleg = belegNummer(D, s);
     const leistung = b.leistungen.join(' + ');
     const gewerbe = GEWERBE[gewerbeVon(b)];
-    const info = [leistung.toLowerCase().includes(gewerbe.toLowerCase()) ? '' : gewerbe, leistung, b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
+    const info = [leistung.toLowerCase().includes(gewerbe.toLowerCase()) ? '' : gewerbe, leistung, b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
     return `<details class="beh" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
     <div class="bbody"><div><div class="doc">${bereinigeDoku(b.doku) || '<span class="sample">Keine Doku.</span>'}</div>
     ${b.vermerk ? `<p class="sample">Vermerk für die Rechnung: ${esc(b.vermerk)}</p>` : ''}
@@ -1299,6 +1299,7 @@ SEITEN.behandlung = (pid, bid) => {
     leistungOhne: a && !a.verordnungId ? a.leistungen[0] : vorgabe.leistungOhne,
     zahlung: a ? zahlungArt(a.zahlung) : 'bankomat',
     eingegangen: !!(a && a.uewEingegangen),
+    dauer: String(a ? behandlungsDauer(a, pr) : dauerVorgabe(D, vSatz ? vSatz.id : null, pr)),
     belegNr: a ? a.belegNr || '' : '',
     hausbesuch: a ? (a.hausbesuchCent != null ? centZuEuro(a.hausbesuchCent).replace(' €', '') : '') : hbMoeglich ? centZuEuro(pr.hausbesuchCent).replace(' €', '') : '',
     vermerk: a ? a.vermerk || '' : '',
@@ -1334,6 +1335,7 @@ SEITEN.behandlung = (pid, bid) => {
   <div class="bar" style="margin-top:12px">
   <div class="zeile"><label class="feld">Datum<input type="date" name="datum" required value="${esc(w.datum)}"></label>
   <div class="feld leistung" id="leistungBox"></div>
+  <label class="feld">Dauer<span class="mit"><input name="dauer" type="number" min="1" max="600" required value="${esc(w.dauer)}" class="kurz"> Min.</span></label>
   <label class="feld">Preis<span class="mit"><input name="preis" inputmode="decimal" required value="${esc(w.preis)}" aria-label="Preis in Euro" class="kurz"> €</span></label>
   ${hbMoeglich ? `<label class="feld">Hausbesuch<span class="mit"><input name="hausbesuch" inputmode="decimal" value="${esc(w.hausbesuch)}" aria-label="Hausbesuch in Euro" class="kurz"> €</span></label>` : ''}</div>
   <div class="zeile"><div class="feld"><span>Zahlung</span><span class="mit"><span class="seg" id="zahlung">${ZAHLUNGSARTEN.map(([z, , kurz]) => `<button type="button" data-z="${z}"${z === 'ueberweisung' ? ' title="Überweisung"' : ''}>${kurz}</button>`).join('')}</span>
@@ -1474,6 +1476,7 @@ function behandlungStand() {
     leistungOhne: form.leistungOhne,
     zahlung: form.zahlung,
     eingegangen: f.uewEingegangen.checked,
+    dauer: f.dauer.value.trim(),
     belegNr: f.belegNr.value,
     hausbesuch: f.hausbesuch ? f.hausbesuch.value.trim() : '',
     vermerk: f.vermerk.value,
@@ -1495,6 +1498,8 @@ function behandlungAusForm() {
   const datum = f.datum.value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Bitte ein Datum wählen.');
   const v = form.vId && form.aufVerordnung ? aktuell(nachId.get(form.vId)) : null;
+  const dauer = Number(f.dauer.value);
+  if (!Number.isInteger(dauer) || dauer < 1 || dauer > 600) throw new Error('Die Dauer muss eine ganze Zahl in Minuten sein (z. B. 50).');
   let hausbesuchCent = null;
   if (v && v.hausbesuch && f.hausbesuch && f.hausbesuch.value.trim()) {
     hausbesuchCent = euroZuCent(f.hausbesuch.value);
@@ -1508,6 +1513,7 @@ function behandlungAusForm() {
     preisCent,
     zahlung: zahlungArt(form.zahlung),
     ...(form.zahlung === 'ueberweisung' ? { uewEingegangen: f.uewEingegangen.checked } : {}),
+    dauer,
     belegNr: f.belegNr.value.trim(),
     hausbesuchCent,
     vermerk: f.vermerk.value.trim(),
@@ -1762,7 +1768,9 @@ function rechnungBearbeitenDialog(s, neu = false, schluessel = null) {
       const hausbesuchCent = hb[i] ? euroZuCent(hb[i]) : null;
       if (hb[i] && hausbesuchCent == null) throw new Error(`Position ${i + 1}: Der Hausbesuch ist keine gültige Zahl.`);
       const alt = inh.positionen[i] || {};
-      return { datum: d, text: sammel ? (v ? String(fd.get('v_leistung') || '') : '') : text[i], lautVerordnung: alt.lautVerordnung || '', hinweis: alt.hinweis || '', dauer: null, ...zahlungAusWahl(zahlung[i]), beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, vermerk: vermerk[i] };
+      // Auf der Sammelrechnung behält ein Termin mit abweichender Leistung seinen eigenen Text.
+      const eigen = sammel && v && alt.text && alt.text !== v.leistung;
+      return { datum: d, text: sammel ? (eigen ? alt.text : v ? String(fd.get('v_leistung') || '') : '') : text[i], lautVerordnung: alt.lautVerordnung || '', hinweis: alt.hinweis || '', dauer: alt.dauer ?? null, ...zahlungAusWahl(zahlung[i]), beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, vermerk: vermerk[i] };
     });
     if (!positionen.length) throw new Error('Mindestens eine Position.');
     const nm = String(fd.get('name') || '').trim();
@@ -1835,7 +1843,7 @@ SEITEN.praxis = () => {
   <label>Hausbesuch-Zuschlag (€)<input name="hausbesuch" inputmode="decimal" value="${esc(euroFeld(pr.hausbesuchCent))}"></label>
   <h3>Kalender</h3>
   <label>Termindauer (Min.)<input name="terminMin" type="number" min="5" max="600" value="${esc(pr.terminMin)}"></label>
-  <p class="sample" style="align-self:end">Vorgabe für neue Termine im Kalender, samt Puffer. Die freien Plätze werden damit gezählt. Auf Zahlungsbestätigung und Sammelrechnung steht die Behandlungsdauer, aufgefüllt mit Heilmassage.</p>
+  <p class="sample" style="align-self:end">Vorgabe für neue Termine im Kalender, samt Puffer. Die freien Plätze werden damit gezählt. Die Behandlungsdauer ist die Vorgabe für die erste Behandlung einer Serie, danach gilt die Dauer der letzten Behandlung. Auf den Belegen wird mit Heilmassage auf die Dauer der Behandlung aufgefüllt.</p>
   </div>
   <p class="sample">Die Kassen-Tarife änderst du im Reiter <a href="#kassen">Kassen-Info</a>.</p>
   <div class="save"><button class="btn pri" type="submit">Speichern</button></div></form>`;
