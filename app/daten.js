@@ -243,6 +243,12 @@ export function verordnungsText(v) {
 // Leistungen, die bei einer Behandlung laut Verordnung erbracht werden (genau im Wortlaut).
 export const leistungenLautVerordnung = v => (v.leistungen || []).map(l => String(l.wortlaut || '').trim()).filter(Boolean);
 
+// Leistungen einer Behandlung: auf Verordnung immer aus der aktuellen Verordnung, sonst die gespeicherte Leistung.
+export function leistungenDerBehandlung(datensaetze, b) {
+  const v = b.verordnungId ? datensaetze.find(s => s.id === b.verordnungId) : null;
+  return v ? leistungenLautVerordnung(aktuell(v)) : b.leistungen || [];
+}
+
 // Felder der Erstanamnese: Abschnitt, dann [Schlüssel, Beschriftung].
 export const ANAMNESE_FELDER = [
   ['beschwerden', [['wo', 'Wo und wie (stechend, dumpf, ziehend …)'], ['seit', 'Seit wann, Auslöser'], ['verlauf', 'Was verschlimmert, was hilft'], ['ziel', 'Ziel der Behandlung']]],

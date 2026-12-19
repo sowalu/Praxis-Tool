@@ -2,7 +2,7 @@
 
 import {
   neuerDatensatz, neueFassung, neueId, aktuell, kopie, jetzt, geaendertAm, angelegtAm, wurdeGeaendert,
-  gueltig, zaehler, laufendeVerordnung, verordnungsText, leistungenLautVerordnung,
+  gueltig, zaehler, laufendeVerordnung, verordnungsText, leistungenLautVerordnung, leistungenDerBehandlung,
   LEISTUNGEN_OHNE_VERORDNUNG, KASSEN, vorschlaege,
   euroZuCent, centZuEuro, bereinigeDoku, textSicher as esc, dokuAlsText,
   paket, zusammenfuehren, fingerabdruck, TERMINTYPEN, terminTyp, behandlungsVorgabe, vorschlaegeZuTermin,
@@ -15,6 +15,7 @@ import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, Sicheru
 import {
   TYPEN, PRAXIS_ID, praxisSatz, praxisDaten, nummerTeile, naechsteNummer, doppelteNummern, ersetztDurch, rechnungenZu, belegNummer,
   faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, ZAHLUNGSARTEN, zahlungArt, offeneUeberweisungen, belegTitel, bezahlt, berichtigungEntwurf, papierHtml, zahlungKurz, behandlungsDauer, dauerVorgabe,
+  kleinAusgestellt, zuordenbareBehandlungen, zuordnen,
   KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug, umsatzGewerblich, grenzeStand, TOLERANZ_PROZENT,
 } from './rechnung.js';
 import {
@@ -1486,7 +1487,7 @@ function verlaufHtml(pid) {
   return `<div class="list">${bs.map((s, i) => davor(aktuell(s).datum) + (() => {
     const b = aktuell(s);
     const beleg = belegNummer(D, s);
-    const leistung = b.leistungen.join(' + ');
+    const leistung = leistungenDerBehandlung(D, b).join(' + ');
     const gewerbe = GEWERBE[gewerbeVon(b)];
     const info = [leistung.toLowerCase().includes(gewerbe.toLowerCase()) ? '' : gewerbe, leistung, b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
     return `<details class="beh" data-id="${s.id}" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
@@ -1615,8 +1616,11 @@ SEITEN.behandlung = (pid, bid) => {
   const alt = bid ? nachId.get(bid) : null;
   if (bid && (!alt || alt.art !== 'behandlung')) return '<h1>Behandlung nicht gefunden</h1>';
   const a = alt ? aktuell(alt) : null;
-  const vSatz = a ? (a.verordnungId ? nachId.get(a.verordnungId) : null) : laufendeVerordnung(D, pid);
+  // Eine Behandlung ohne Verordnung lässt sich nachträglich der laufenden Verordnung zuordnen.
+  const gesperrt = !!(a && !a.verordnungId && kleinAusgestellt(D, bid));
+  const vSatz = a && a.verordnungId ? nachId.get(a.verordnungId) : gesperrt ? null : laufendeVerordnung(D, pid);
   const v = vSatz ? aktuell(vSatz) : null;
+  form = { gesperrt: gesperrt && !!laufendeVerordnung(D, pid) };
   const vorige = behandlungenVon(pid).filter(s => s.id !== bid);
   const pr = praxisDaten(D);
   const vorgabe = behandlungsVorgabe(D, pid, heuteISO(), pr.preise);
@@ -1640,6 +1644,7 @@ SEITEN.behandlung = (pid, bid) => {
   const entwurf = entwuerfe.get(entwurfSchluessel('behandlung', pid, bid));
   const w = entwurf ? { ...grund, ...kopie(entwurf.werte) } : grund;
   form = {
+    ...form,
     pid, bid, vId: vSatz ? vSatz.id : null,
     aufVerordnung: w.aufVerordnung,
     leistungOhne: w.leistungOhne,
@@ -1700,7 +1705,7 @@ function leistungBoxZeigen() {
   if (v) {
     const laut = leistungenLautVerordnung(v).join(' + ');
     box.innerHTML = `<label class="check"><span>Leistung</span><input type="checkbox" id="aufVerordnung" ${form.aufVerordnung ? 'checked' : ''}> auf Verordnung vom ${esc(datumText(v.datum))}</label>${form.aufVerordnung ? `<b class="laut" title="${esc(laut)}">${esc(laut)}</b>` : ohne}`;
-  } else box.innerHTML = `<span>Leistung</span>${ohne}`;
+  } else box.innerHTML = `<span class="kopfknapp">Leistung${form.gesperrt ? ' <span class="sample" title="Eine Kleinbetragsrechnung ist ausgestellt, deshalb lässt sich die Behandlung keiner Verordnung zuordnen.">· Kleinbetragsrechnung ausgestellt</span>' : ''}</span>${ohne}`;
 }
 
 function zahlungZeigen() {
@@ -1882,15 +1887,20 @@ function behandlungAusForm() {
 
 async function behandlungSpeichern() {
   const daten = behandlungAusForm();
-  if (form.bid) {
-    const alt = nachId.get(form.bid);
-    if (JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { behandlungFertig(); toast('Nichts geändert.'); location.hash = `#akte/${form.pid}`; return; }
-    await speichern([neueFassung(alt, daten)]);
-    toast('Gespeichert.');
+  const alt = form.bid ? nachId.get(form.bid) : null;
+  const vSatz = daten.verordnungId ? nachId.get(daten.verordnungId) : null;
+  if (alt && JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { behandlungFertig(); toast('Nichts geändert.'); location.hash = `#akte/${form.pid}`; return; }
+  if (vSatz && (!alt || aktuell(alt).verordnungId !== vSatz.id)) {
+    if (zaehler(D, vSatz).fertig && !await frage({ titel: 'Serie schon voll', text: 'Alle Behandlungen dieser Verordnung sind schon eingetragen. Trotzdem darauf buchen?', ja: 'Trotzdem buchen' })) return;
+    const vd = aktuell(vSatz).datum;
+    if (alt && vd && daten.datum < vd && !await frage({ titel: 'Behandlung vor der Verordnung?', text: `Die Behandlung ist vom ${datumText(daten.datum)}, die Verordnung wurde am ${datumText(vd)} ausgestellt. Stimmt das Datum?`, ja: 'Trotzdem zuordnen' })) return;
+  }
+  if (alt) {
+    // Beim Zuordnen werden Entwürfe von Kleinbetragsrechnungen verworfen.
+    const dazu = vSatz && !aktuell(alt).verordnungId ? zuordnen(D, vSatz, [alt]).slice(1) : [];
+    await speichern([neueFassung(alt, daten), ...dazu]);
+    toast(dazu.length ? 'Gespeichert. Der Entwurf der Kleinbetragsrechnung wurde verworfen.' : 'Gespeichert.');
   } else {
-    if (form.vId && form.aufVerordnung && zaehler(D, nachId.get(form.vId)).fertig) {
-      if (!await frage({ titel: 'Serie schon voll', text: 'Alle Behandlungen dieser Verordnung sind schon eingetragen. Trotzdem darauf buchen?', ja: 'Trotzdem buchen' })) return;
-    }
     await speichern([neuerDatensatz('behandlung', daten)]);
     const z = daten.verordnungId ? zaehler(D, nachId.get(daten.verordnungId)) : null;
     toast(z ? (z.fertig ? `Gespeichert. Serie abgeschlossen (${z.gemacht} von ${z.gesamt}), die Sammelrechnung ist fällig.` : `Gespeichert. ${z.gemacht} von ${z.gesamt} Behandlungen.`) : 'Gespeichert.');
@@ -1932,13 +1942,14 @@ function rechnungsTabelle(saetze, leer) {
 }
 
 // Knopf bei einer Behandlung: vorhandenen Beleg öffnen oder einen Entwurf anlegen.
+// Ohne Verordnung gibt es zur Wahl auch eine Zahlungsbestätigung, wenn die Verordnung noch folgt.
 function belegKnopf(s) {
   const b = aktuell(s);
-  const typ = b.verordnungId ? 'zahlung' : 'klein';
-  const da = rechnungenZu(D, { typ, behandlungId: s.id })[0];
+  const da = rechnungenZu(D, { typ: 'zahlung', behandlungId: s.id })[0] || (b.verordnungId ? null : rechnungenZu(D, { typ: 'klein', behandlungId: s.id })[0]);
   if (da) { const r = aktuell(da); return `<a class="btn sm" href="#rechnung/${da.id}" style="text-decoration:none">${esc(rTitel(r))} ${r.nummer ? esc(r.nummer) : '(Entwurf)'}</a>`; }
-  const ohneGeld = typ === 'zahlung' && b.zahlung === 'ueberweisung' && !b.uewEingegangen;
-  return `<button class="btn sm" type="button" data-aktion="rechnungNeu" data-typ="${typ}" data-id="${s.id}">${ohneGeld ? 'Rechnung' : TYPEN[typ]}</button>`;
+  const ohneGeld = b.zahlung === 'ueberweisung' && !b.uewEingegangen;
+  const zahlung = `<button class="btn sm" type="button" data-aktion="rechnungNeu" data-typ="zahlung" data-id="${s.id}">${ohneGeld ? 'Rechnung' : TYPEN.zahlung}${b.verordnungId ? '' : ' (Verordnung folgt)'}</button>`;
+  return b.verordnungId ? zahlung : `<button class="btn sm" type="button" data-aktion="rechnungNeu" data-typ="klein" data-id="${s.id}">${TYPEN.klein}</button>${zahlung}`;
 }
 
 function sammelKnopf(vSatz, z) {
@@ -2825,8 +2836,12 @@ function verordnungDialog(pid, vid, schluessel = null) {
       hausbesuch: fd.get('hausbesuch') === 'on',
       foto: foto || v.foto || null,
     };
-    await speichern([alt ? neueFassung(alt, daten) : neuerDatensatz('verordnung', daten)]);
-    toast(alt ? 'Verordnung geändert.' : 'Verordnung angelegt.');
+    const satz = alt ? neueFassung(alt, daten) : neuerDatensatz('verordnung', daten);
+    await speichern([satz]);
+    const sammel = alt && JSON.stringify(leistungenLautVerordnung(v)) !== JSON.stringify(leistungenLautVerordnung(daten))
+      ? rechnungenZu(D, { typ: 'sammel', verordnungId: alt.id }).find(r => aktuell(r).status === 'ausgestellt') : null;
+    toast(sammel ? `Verordnung geändert. Die Sammelrechnung ${aktuell(sammel).nummer} ist schon ausgestellt: Für die neue Leistung bitte „Korrigieren“.` : alt ? 'Verordnung geändert.' : 'Verordnung angelegt.', !!sammel);
+    if (!alt) setTimeout(() => zuordnenAnbieten(nachId.get(satz.id)));
     zeigen();
   });
   // Das Feld bleibt stehen und ist nur bei SVS bedienbar, damit beim Wechsel der Kasse nichts springt.
@@ -2839,6 +2854,30 @@ function verordnungDialog(pid, vid, schluessel = null) {
     anzeige: () => ({ titel: name(pd(pid)), unter: alt ? 'Verordnung ändern' : 'Neue Verordnung' }),
     vorbereiten: w => zeilenAnpassen(f.querySelector('#zeilen'), '.lrow', w.felder.filter(([n]) => n === 'wortlaut').length, zeile),
   });
+}
+
+// Nach dem Anlegen einer Verordnung: Behandlungen der letzten 7 Tage ohne Verordnung zum Zuordnen anbieten.
+async function zuordnenAnbieten(vSatz) {
+  if (!vSatz) return;
+  const bs = zuordenbareBehandlungen(D, vSatz, heuteISO());
+  if (!bs.length) return;
+  const vd = aktuell(vSatz).datum;
+  const zeilen = bs.map(s => {
+    const b = aktuell(s);
+    const frueh = vd && b.datum < vd ? ' <span class="warnung">liegt vor der Verordnung</span>' : '';
+    return `<label class="haken"><input type="checkbox" name="zuordnen" value="${s.id}" ${frueh ? '' : 'checked'}> ${esc(datumText(b.datum))} · ${esc(leistungenDerBehandlung(D, b).join(' + '))}${frueh}</label>`;
+  }).join('');
+  const titel = bs.length === 1 ? 'Behandlung dieser Verordnung zuordnen?' : 'Behandlungen dieser Verordnung zuordnen?';
+  const text = bs.length === 1 ? 'Es gibt eine Behandlung ohne Verordnung aus den letzten 7 Tagen.' : `Es gibt ${bs.length} Behandlungen ohne Verordnung aus den letzten 7 Tagen.`;
+  if (!await frage({ titel, text, html: `<div class="list zuordnen">${zeilen}</div>`, ja: 'Zuordnen', nein: 'Nicht zuordnen' })) return;
+  const ids = [...$('#frage').querySelectorAll('input[name=zuordnen]:checked')].map(x => x.value);
+  if (!ids.length) return;
+  try {
+    await speichern(zuordnen(D, vSatz, ids.map(id => nachId.get(id))));
+    const z = zaehler(D, nachId.get(vSatz.id));
+    toast(`Zugeordnet. ${z.gemacht} von ${z.gesamt} Behandlungen.`);
+    zeigen();
+  } catch (e) { zeigeFehler(e); }
 }
 
 // Bringt eine Liste von Zeilen auf die gewünschte Anzahl (mindestens eine).

@@ -10,7 +10,7 @@
 
 import { DAUER_VORGABE } from './kalender.js';
 import { SMS_VORLAGEN } from './sms.js';
-import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, centZuEuro, textSicher as esc, STANDARDPREISE, testpersonen } from './daten.js';
+import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, leistungenDerBehandlung, neueFassung, centZuEuro, textSicher as esc, STANDARDPREISE, testpersonen } from './daten.js';
 
 export const TYPEN = {
   zahlung: 'Zahlungsbestätigung',
@@ -127,6 +127,33 @@ export function rechnungenZu(datensaetze, { typ, behandlungId, verordnungId }) {
   });
 }
 
+// Ausgestellte Kleinbetragsrechnung einer Behandlung. Mit ihr lässt sich die Behandlung keiner Verordnung mehr zuordnen.
+export const kleinAusgestellt = (datensaetze, behandlungId) =>
+  rechnungenZu(datensaetze, { typ: 'klein', behandlungId }).find(s => aktuell(s).status === 'ausgestellt') || null;
+
+// Behandlungen ohne Verordnung, die einer neuen Verordnung noch zugeordnet werden können: dieselbe Person, höchstens 7 Tage alt.
+export function zuordenbareBehandlungen(datensaetze, verordnungSatz, heute) {
+  const v = aktuell(verordnungSatz);
+  const d = new Date(heute + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 7);
+  const ab = d.toISOString().slice(0, 10);
+  return gueltig(datensaetze, 'behandlung')
+    .filter(s => { const b = aktuell(s); return b.personId === v.personId && !b.verordnungId && !b.storniert && b.datum >= ab && b.datum <= heute && !kleinAusgestellt(datensaetze, s.id); })
+    .sort(datumSortiert);
+}
+
+// Neue Fassungen, die Behandlungen einer Verordnung zuordnen. Entwürfe von Kleinbetragsrechnungen dazu werden verworfen.
+export function zuordnen(datensaetze, verordnungSatz, behandlungSaetze) {
+  const v = aktuell(verordnungSatz);
+  const neu = [];
+  for (const s of behandlungSaetze) {
+    if (kleinAusgestellt(datensaetze, s.id)) throw new Error('Für diese Behandlung ist schon eine Kleinbetragsrechnung ausgestellt.');
+    neu.push(neueFassung(s, { ...aktuell(s), verordnungId: verordnungSatz.id, leistungen: leistungenLautVerordnung(v) }));
+    for (const r of rechnungenZu(datensaetze, { typ: 'klein', behandlungId: s.id })) if (aktuell(r).status === 'entwurf') neu.push(neueFassung(r, { ...aktuell(r), storniert: true }));
+  }
+  return neu;
+}
+
 // Beleg-Nr. einer Behandlung: von Hand eingetragen, sonst die Nummer der ausgestellten Zahlungsbestätigung.
 export function belegNummer(datensaetze, behandlungSatz) {
   const b = aktuell(behandlungSatz);
@@ -231,9 +258,13 @@ function verordnungAuszug(v, praxis, positionen = []) {
   return { datum: v.datum || '', aerztin: v.aerztin || '', diagnose: v.diagnose || '', leistung, anzahl: serienLaenge(v), hausbesuch: !!v.hausbesuch };
 }
 
-function position(datensaetze, s, praxis) {
+// Ohne Verordnung zeigt eine Zahlungsbestätigung Heilmassage mit der Dauer, weil die Verordnung noch folgt.
+function position(datensaetze, s, praxis, typ = '') {
   const b = aktuell(s);
-  const l = b.verordnungId ? leistungAufBeleg(b.leistungen, behandlungsDauer(b, praxis)) : { text: (b.leistungen || []).join(' + '), hinweis: '' };
+  const laut = leistungenDerBehandlung(datensaetze, b);
+  const l = b.verordnungId ? leistungAufBeleg(laut, behandlungsDauer(b, praxis))
+    : typ === 'zahlung' ? { text: `Heilmassage ${behandlungsDauer(b, praxis)} Minuten`, hinweis: '' }
+    : { text: laut.join(' + '), hinweis: '' };
   return {
     datum: b.datum,
     text: l.text,
@@ -268,7 +299,7 @@ export function inhaltBilden(datensaetze, r, datum) {
     const vz = b && b.verordnungId ? satz(b.verordnungId) : vSatz;
     const reihe = vz ? behandlungenZu(datensaetze, vz.id).sort(datumSortiert) : [];
     const nr = bSatz ? reihe.findIndex(s => s.id === bSatz.id) + 1 : 0;
-    return { ...basis, person: personAuszug(p, false), verordnung: vz ? verordnungAuszug(aktuell(vz), praxis) : null, behandlungNr: nr > 0 ? nr : null, positionen: bSatz ? [position(datensaetze, bSatz, praxis)] : [], steuerhinweis: steuerhinweis(praxis, !!vz) };
+    return { ...basis, person: personAuszug(p, false), verordnung: vz ? verordnungAuszug(aktuell(vz), praxis) : null, behandlungNr: nr > 0 ? nr : null, positionen: bSatz ? [position(datensaetze, bSatz, praxis, 'zahlung')] : [], steuerhinweis: steuerhinweis(praxis, true) };
   }
   // Kleinbetragsrechnung: ohne Verordnung, Name nur auf Wunsch.
   return { ...basis, person: r.mitNamen ? personAuszug(p, false) : null, positionen: bSatz ? [{ ...position(datensaetze, bSatz, praxis), beleg: '' }] : [], steuerhinweis: steuerhinweis(praxis, false) };
