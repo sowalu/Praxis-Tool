@@ -31,6 +31,7 @@ import {
   ausgaben, letzteAusgabe, jahre as geldJahre, mieteVorschlag, mieteOffen, monatText, plusMonat, jahresabrechnung, jahresBlaetter,
 } from './geld.js';
 import { xlsx } from './xlsx.js';
+import { smsListe, smsOffen, ohneBestaetigung, smsText, smsLink, smsTelefon, smsMerken, smsVergessen, vorlageFuer, erinnerungBis, SMS_VORLAGEN, SMS_PLATZHALTER } from './sms.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -412,13 +413,99 @@ SEITEN.heute = () => {
     const vd = v && aktuell(v);
     if (vd && vd.kasse === 'SVS' && !vd.bewilligtAm) todo.push(`<div class="hint bad"><div><b>${esc(name(pd(t.personId)))}: SVS-Bewilligung fehlt</b><span>Ohne Bewilligung erstattet die SVS nichts.</span></div></div>`);
   }
+  const sms = smsListe(D);
+  const smsHinweis = smsZuErledigen(sms);
+  if (smsHinweis) todo.unshift(smsHinweis);
   const faellig = faelligeSammelrechnungen(D).length;
   if (faellig) todo.push(`<div class="hint"><div><b>${faellig === 1 ? 'Eine Sammelrechnung ist fällig' : `${faellig} Sammelrechnungen sind fällig`}</b><span><a href="#rechnungen">Zu den Rechnungen</a></span></div></div>`);
   const d = new Date();
   return `<div class="spread"><div><h1>Heute</h1><p class="sub">${d.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div><span class="row"><button class="btn" type="button" data-aktion="termin">+ Termin</button><button class="btn" type="button" data-aktion="neuePerson">+ Neue Akte</button></span></div>
-  <div class="grid2"><section><h2 style="margin-top:0">Termine</h2>${calZeile()}<div class="list">${liste || '<p class="leer">Heute sind keine Termine eingetragen.</p>'}</div></section>
+  <div class="grid2"><section><h2 style="margin-top:0">Termine</h2>${calZeile()}<div class="list">${liste || '<p class="leer">Heute sind keine Termine eingetragen.</p>'}</div>${smsAbschnitt(sms)}</section>
   <section><h2 style="margin-top:0">Zu erledigen</h2><div class="list">${todo.join('') || '<p class="leer">Nichts offen.</p>'}</div></section></div>`;
 };
+
+// ---------- SMS ----------
+// Liste, Text und Merken rechnet sms.js. Am Handy öffnet „SMS“ die SMS-App, am PC kopiert „Kopieren“ den Text.
+
+const tagKurz = iso => `${WOCHENTAGE_KURZ[wochentag(iso)]} ${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`;
+function terminKurz(t) {
+  const h = heuteISO();
+  if (t.datum === h) return `heute ${t.uhrzeit || ''}`;
+  if (t.datum < plusTage(h, 7)) return `${WOCHENTAGE_KURZ[wochentag(t.datum)]} ${t.uhrzeit || ''}`;
+  return `${tagKurz(t.datum)}, ${t.uhrzeit || ''}`;
+}
+const smsTextVon = e => { const pr = praxisDaten(D); return smsText(pr[vorlageFuer(e.art)], e.t, e.person, pr); };
+const SMS_STATUS = { bestaetigung: 'Bestätigung', neueZeit: 'verschoben', erinnerung: 'Erinnerung' };
+
+function smsKnoepfe(e, art = e.art) {
+  const daten = `data-id="${e.satz.id}" data-art="${art}"`;
+  return `<a class="btn sm pri nurtouch" href="${esc(smsLink(e.telefon, smsTextVon({ ...e, art })))}" data-aktion="smsSenden" ${daten}>SMS</a><button type="button" class="btn sm pri nurmaus" data-aktion="smsKopieren" ${daten}>Kopieren</button>`;
+}
+
+function smsAbschnitt(l) {
+  const offen = smsOffen(l).length;
+  const bis = erinnerungBis(heuteISO());
+  const kopf = `<h2 class="smskopf">SMS ${offen ? `<span class="pill warn">${offen} offen</span>` : ''}</h2><p class="sample" style="margin-top:0">Bestätigungen für neue Buchungen, Erinnerungen bis ${WOCHENTAGE[wochentag(bis)]}, ${tagKurz(bis).slice(3)} Die Texte stellst du unter <a href="#praxis">Praxis-Daten</a> ein.</p>`;
+  if (!l.length) return kopf + '<p class="leer">Gerade ist keine SMS fällig.</p>';
+  const zeilen = l.map(e => {
+    const t = e.t;
+    const nm = e.person ? name(e.person) : t.name || 'ohne Namen';
+    const titel = e.person ? `<a href="#akte/${t.personId}">${esc(nm)}</a>` : esc(nm);
+    const typ = typKurz(t);
+    const fertig = e.art === 'erledigt';
+    let status;
+    if (fertig) status = `<span class="leise">✓ ${e.erledigtWie} ${esc(tagKurz(e.erledigtAm).slice(3))}</span>`;
+    else if (!e.telefon) status = e.person ? `<a href="#akte/${t.personId}/stamm">kein Telefon</a>` : 'kein Telefon';
+    else status = `<span class="${e.art === 'erinnerung' ? '' : 'wa'}">${SMS_STATUS[e.art]}</span>`;
+    const knopf = !e.telefon && !fertig ? '' : `<span${fertig ? ' class="unsichtbar"' : ''}>${smsKnoepfe(e, fertig ? 'erinnerung' : e.art)}</span><label class="smshaken"><input type="checkbox" data-aktion="smsHaken" data-id="${e.satz.id}" data-art="${fertig ? 'erinnerung' : e.art}"${fertig ? ' checked' : ''}>verschickt</label>`;
+    return `<tr class="${fertig ? 'erledigt' : ''}"><td class="titel">${titel}<span class="nurpc smstyp">${esc(typ)}</span></td><td class="unter nurhandy">${esc(typ)}</td><td data-l="Offen">${status}</td><td class="knopf">${knopf}</td><td class="betrag">${esc(terminKurz(t))}</td></tr>`;
+  }).join('');
+  return `${kopf}<div class="scroll"><table class="liste smsliste"><thead><tr><th>Name</th><th class="nurhandy"></th><th>Offen</th><th></th><th class="betrag">Termin</th></tr></thead><tbody>${zeilen}</tbody></table></div>`;
+}
+
+function smsZuErledigen(l) {
+  const o = smsOffen(l);
+  if (!o.length) return '';
+  const b = o.filter(e => e.art === 'bestaetigung').length, v = o.filter(e => e.art === 'neueZeit').length, er = o.filter(e => e.art === 'erinnerung').length;
+  const teile = [b && `${b} ${b === 1 ? 'Bestätigung' : 'Bestätigungen'}`, v && `${v} verschoben`, er && `${er} ${er === 1 ? 'Erinnerung' : 'Erinnerungen'}`].filter(Boolean);
+  return `<div class="hint"><div><b>${o.length === 1 ? 'Eine SMS offen' : `${o.length} SMS offen`}</b><span>${teile.join(', ')}</span></div></div>`;
+}
+
+// Eintrag für einen Termin, auch wenn er gerade nicht auf der Liste steht.
+function smsEintrag(id, art) {
+  const e = smsListe(D).find(x => x.satz.id === id);
+  if (e) return { ...e, art };
+  const s = nachId.get(id); const t = aktuell(s);
+  const person = t.personId ? pd(t.personId) : null;
+  return { satz: s, t, person, art, telefon: smsTelefon(t, person) };
+}
+
+async function smsMerk(id, art, an = true) {
+  const s = nachId.get(id);
+  if (!s) return;
+  const t = aktuell(s);
+  await speichern([neueFassung(s, an ? smsMerken(t, art, heuteISO()) : smsVergessen(t))]);
+  zeigen();
+}
+
+async function smsKopieren(id, art) {
+  const text = smsTextVon(smsEintrag(id, art));
+  try { await navigator.clipboard.writeText(text); } catch { throw new Error('Der Text ließ sich nicht kopieren.'); }
+  toast('Text kopiert. Als verschickt abgehakt.');
+  await smsMerk(id, art);
+}
+
+// Nach dem Eintragen eines Termins: gleich die Bestätigung anbieten.
+function smsNachBuchung(id) {
+  const e = smsEintrag(id, 'bestaetigung');
+  if (!e.telefon) return;
+  let d = $('#frage');
+  if (!d) { d = document.createElement('dialog'); d.id = 'frage'; d.className = 'frage'; document.body.append(d); danebenSchliessen(d); }
+  d.innerHTML = `<form method="dialog" class="dl"><h2>Bestätigung per SMS?</h2><p class="smsvorschau">${esc(smsTextVon(e))}</p>
+  <div class="save"><button class="btn" value="nein">Später</button><span class="row">${smsKnoepfe(e)}</span></div></form>`;
+  d.querySelectorAll('[data-aktion]').forEach(x => x.addEventListener('click', () => setTimeout(() => d.close(), 0)));
+  d.showModal();
+}
 
 function calZeile() {
   if (!meta.calSchluessel) return '<p class="sample" style="margin-top:0">Cal.com ist nicht verbunden. Den Schlüssel trägst du auf der Seite <a href="#sicherung">Sicherung</a> ein.</p>';
@@ -483,6 +570,8 @@ const kal = { sicht: 'woche', datum: null, sel: null, verschieben: null, plan: n
 const schmal = () => matchMedia('(max-width: 760px)').matches;
 const TYP_KLASSE = { heilmassage: 'hm', lymphdrainage: 'ld', entspannung: 'em', team: 'team' };
 const typKlasse = t => { const x = terminTyp(t.leistung); return x ? TYP_KLASSE[x.preis] : 'hand'; };
+const UMSCHLAG = '<svg viewBox="0 0 17 13" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="1" y="1" width="15" height="11" rx="2"/><path d="M1.5 2l7 5.5 7-5.5"/></svg>';
+const SMS_ZEICHEN_TEXT = 'Bestätigung oder neue Zeit noch nicht per SMS geschickt';
 const typKurz = t => { const x = terminTyp(t.leistung); return x ? x.name.replace(/, \d+ Min\.$/, '') : t.leistung || (t.quelle === 'cal.com' ? 'Cal.com' : 'nur im Tool'); };
 const terminName = t => (t.personId && pd(t.personId) ? name(pd(t.personId)) : t.name || 'ohne Namen');
 const istCal = t => t.quelle === 'cal.com';
@@ -517,7 +606,7 @@ SEITEN.kalender = () => {
   <button class="btn" type="button" data-aktion="kalAbgesagt">Abgesagt (${n})</button>${kal.plan ? '' : '<button class="btn" type="button" data-aktion="planStart" data-art="serie">+ Serie planen</button>'}<button class="btn pri" type="button" data-aktion="termin" data-d="${kal.datum < heuteISO() ? heuteISO() : kal.datum}">+ Termin</button></div></div>
   ${calZeile()}${ohneZeiten}${verschiebenTipp}
   <div class="kal ${seite ? '' : 'voll'}"><div>${flaeche}
-  <div class="kleg"><span style="--c:var(--arbeit)">Arbeitszeit laut Cal.com</span><span style="--c:var(--zu)">keine Arbeitszeit</span><span class="hm">Heilmassage</span><span class="ld">Lymphdrainage</span><span class="em">Entspannungsmassage</span><span class="team">Massage für's Team</span><span class="hand">andere, nur im Tool</span>${kal.plan ? '<span class="planf">geplant, noch nicht gebucht</span>' : ''}</div>
+  <div class="kleg"><span style="--c:var(--arbeit)">Arbeitszeit laut Cal.com</span><span style="--c:var(--zu)">keine Arbeitszeit</span><span class="hm">Heilmassage</span><span class="ld">Lymphdrainage</span><span class="em">Entspannungsmassage</span><span class="team">Massage für's Team</span><span class="hand">andere, nur im Tool</span><span class="smsleg">${UMSCHLAG}SMS noch nicht geschickt</span>${kal.plan ? '<span class="planf">geplant, noch nicht gebucht</span>' : ''}</div>
   <p class="sample">Klick auf eine freie Stelle legt dort einen Termin an. Zahl im Termin: die wievielte Behandlung der Verordnung es wird. „letzte“: danach ist die Sammelrechnung fällig. Rot: mehr Termine, als die Verordnung hergibt. Ein schmaler gestreifter Rand ist ein abgesagter Termin, die Zeit ist wieder frei. Termine lassen sich mit gedrückter Maustaste verschieben, mit Rückfrage.</p></div>${seite}</div>${planLeiste}`;
 };
 
@@ -554,6 +643,7 @@ function kalRaster(tage) {
   const klein = schmal() && tage.length > 1;
   const H = schmal() ? (tage.length === 1 ? 52 : 40) : tage.length === 1 ? 60 : 46;
   const nrn = terminNummern(D, heuteISO());
+  const ohneSms = ohneBestaetigung(smsListe(D));
   const [von, bis] = rasterSpanne(tage);
   const y = m => (m - von) / 60 * H;
   const h = heuteISO();
@@ -574,7 +664,8 @@ function kalRaster(tage) {
       if (t.storniert) { k += `<button type="button" class="ev weg ${typKlasse(t)}" data-tid="${sz.id}" style="${stil}" title="Abgesagt: ${esc(terminName(t))}, ${esc(t.uhrzeit)}" aria-label="Abgesagt: ${esc(terminName(t))}, ${esc(t.uhrzeit)}"></button>`; continue; }
       const nr = nrn.get(sz.id);
       const nm = terminName(t);
-      k += `<button type="button" class="ev ${typKlasse(t)} ${t.personId ? '' : 'ohne'} zieh-bar ${kal.sel === sz.id ? 'on' : ''}" data-tid="${sz.id}" style="${stil}">${klein ? '' : kalFahne(t, nr)}<b>${esc(klein ? nm.split(/\s/)[0] : nm)}</b><span class="m"><b>${esc(t.uhrzeit)}</b> ${nr ? `${nr.nr}/${nr.gesamt} · ` : ''}${esc(t.personId ? typKurz(t) : 'keine Akte')}</span></button>`;
+      const sms = ohneSms.has(sz.id) ? `<span class="smsz" title="${SMS_ZEICHEN_TEXT}" aria-label="${SMS_ZEICHEN_TEXT}">${klein ? '' : UMSCHLAG}</span>` : '';
+      k += `<button type="button" class="ev ${typKlasse(t)} ${t.personId ? '' : 'ohne'} zieh-bar ${kal.sel === sz.id ? 'on' : ''} ${sms ? 'mitsms' : ''}" data-tid="${sz.id}" style="${stil}">${sms}${klein ? '' : kalFahne(t, nr)}<b>${esc(klein ? nm.split(/\s/)[0] : nm)}</b><span class="m"><b>${esc(t.uhrzeit)}</b> ${nr ? `${nr.nr}/${nr.gesamt} · ` : ''}${esc(t.personId ? typKurz(t) : 'keine Akte')}</span></button>`;
     }
     const pn = planAm(s).length ? planNummern() : null;
     for (const it of planAm(s)) {
@@ -790,6 +881,7 @@ function terminDialog(datum = heuteISO(), minute = null, schluessel = null) {
     toast(inCal ? (neue.length ? 'Akte angelegt und in Cal.com gebucht.' : 'In Cal.com gebucht.') : neue.length ? 'Akte angelegt und Termin eingetragen.' : 'Termin eingetragen.');
     kal.sel = ts.id; kal.datum = t.datum;
     zeigen();
+    setTimeout(() => smsNachBuchung(ts.id), 0);
   });
   const box = f.querySelector('#tPerson');
   const personZeigen = () => {
@@ -2154,6 +2246,12 @@ const PRAXIS_FELDER = [
 ];
 const PREIS_FELDER = [['heilmassage', 'Heilmassage, Vorgabe mit Verordnung'], ['lymphdrainage', 'Lymphdrainage (Termintyp)'], ['entspannung', 'Entspannungsmassage'], ['team', 'Massage fürs Team']];
 
+const SMS_FELDER = [['smsBestaetigung', 'Bestätigung nach der Buchung'], ['smsErinnerung', 'Erinnerung vor dem Termin']];
+function smsBeispiel(vorlage, pr) {
+  const h = heuteISO();
+  return smsText(vorlage, { datum: plusTage(h, ((2 - wochentag(h) + 7) % 7) || 7), uhrzeit: '14:00' }, { vorname: 'Anna', nachname: 'Beispiel' }, pr);
+}
+
 SEITEN.praxis = () => {
   const pr = praxisDaten(D);
   const s = praxisSatz(D);
@@ -2175,6 +2273,9 @@ SEITEN.praxis = () => {
   <h3>Kalender</h3>
   <label>Termindauer (Min.)<input name="terminMin" type="number" min="5" max="600" value="${esc(pr.terminMin)}"></label>
   <p class="sample" style="align-self:end">Vorgabe für neue Termine im Kalender, samt Puffer. Die freien Plätze werden damit gezählt. Die Behandlungsdauer ist die Vorgabe für die erste Behandlung einer Serie, danach gilt die Dauer der letzten Behandlung. Auf den Belegen wird mit Heilmassage auf die Dauer der Behandlung aufgefüllt.</p>
+  <h3>SMS</h3>
+  ${SMS_FELDER.map(([k, l]) => `<label class="w">${l}<textarea name="${k}" rows="4">${esc(pr[k])}</textarea></label><p class="sample w smsvorschau" data-vorschau="${k}">${esc(smsBeispiel(pr[k], pr))}</p>`).join('')}
+  <p class="sample w">Platzhalter: ${SMS_PLATZHALTER.join(', ')}. {Adresse} kommt aus Adresse und Ort oben, {Absender} ist das erste Wort deines Namens. Die Vorschau zeigt den Text am Beispiel von Anna Beispiel. Ein leeres Feld setzt den Vorschlag des Tools wieder ein.</p>
   </div>
   <p class="sample">Die Kassen-Tarife änderst du im Reiter <a href="#kassen">Kassen-Info</a>.</p>
   <div class="save"><button class="btn pri" type="submit">Speichern</button></div></form>`;
@@ -2209,6 +2310,7 @@ async function praxisSpeichern(f) {
   const hb = euroZuCent(fd.get('hausbesuch'));
   if (hb == null) throw new Error('Der Hausbesuch-Zuschlag ist keine gültige Zahl.');
   daten.hausbesuchCent = hb;
+  for (const [k] of SMS_FELDER) daten[k] = String(fd.get(k) || '').trim() || SMS_VORLAGEN[k];
   if (alt && JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { f._entwurf?.fertig(); toast('Nichts geändert.'); zeigen('praxis'); return; }
   await speichern([alt ? neueFassung(alt, daten) : { ...neuerDatensatz('praxis', daten), id: PRAXIS_ID }]);
   f._entwurf?.fertig();
@@ -2738,6 +2840,14 @@ function zeigen(ausser = null) {
 function praxisEinrichten() {
   const f = $('#praxisForm');
   if (f) entwurfEinrichten(f, { schluessel: 'praxis', art: 'praxis', imFenster: false, anzeige: () => ({ titel: 'Praxis-Daten', unter: 'Praxis-Daten ändern' }) });
+  const vorschau = () => {
+    if (!f) return;
+    const el = f.elements;
+    const pr = { ...praxisDaten(D), name: el.name.value, adresse: el.adresse.value, ort: el.ort.value };
+    for (const [k] of SMS_FELDER) f.querySelector(`[data-vorschau="${k}"]`).textContent = smsBeispiel(f[k].value.trim() || SMS_VORLAGEN[k], pr);
+  };
+  f?.addEventListener('input', vorschau);
+  vorschau();
 }
 
 // Ein Foto aus dem Entwurf der Erstanamnese ins neu gezeichnete Formular übernehmen.
@@ -2795,6 +2905,9 @@ document.addEventListener('click', async e => {
     else if (k === 'verordnung') verordnungDialog(a.dataset.p, a.dataset.id);
     else if (k === 'termin') terminDialog(a.dataset.d || heuteISO(), a.dataset.m ? Number(a.dataset.m) : null);
     else if (k === 'kalAbgesagt') abgesagtDialog();
+    else if (k === 'smsSenden') await smsMerk(a.dataset.id, a.dataset.art);
+    else if (k === 'smsKopieren') await smsKopieren(a.dataset.id, a.dataset.art);
+    else if (k === 'smsHaken') await smsMerk(a.dataset.id, a.dataset.art, a.checked);
     else if (k === 'planStart') planStart(a.dataset.art, a.dataset.p || null);
     else if (k === 'planAb') {
       if (kal.plan && kal.plan.items.length && !await frage({ titel: 'Planung verwerfen?', text: 'Die geplanten Termine sind noch nicht gebucht.', ja: 'Verwerfen', gefahr: true })) return;

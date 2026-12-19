@@ -555,3 +555,25 @@ nav.mehrlinks::before,nav.mehrrechts::after{opacity:1}
 .form .spalte .kopfzeile{align-items:center}
 .paper .testbeleg{border:2px dashed var(--bad);color:var(--bad);font-weight:700;text-align:center;padding:6px 10px;margin:0 0 14px;letter-spacing:.04em;text-transform:uppercase}
 .btn.rand-bad{border-color:var(--bad);color:var(--bad)}
+
+/* SMS: Liste auf Heute, Zeichen im Kalender, Vorlagen in den Praxis-Daten */
+@media (hover:hover) and (pointer:fine){.nurtouch{display:none!important}}
+@media not all and (hover:hover) and (pointer:fine){.nurmaus{display:none!important}}
+.smskopf{margin-top:28px}
+.smsliste td{white-space:nowrap}
+.smsliste td,.smsliste th{padding-left:6px;padding-right:6px}
+@media(min-width:601px){.smsliste .smstyp{display:block}}
+.smsliste .smstyp{font-weight:400;font-size:14px;color:var(--mute)}
+.smsliste tr.erledigt{opacity:.62}
+.smsliste .unsichtbar{visibility:hidden}
+.smshaken{display:inline-flex;align-items:center;gap:5px;margin-left:8px;font-size:14px;font-weight:500;cursor:pointer;position:relative}
+.smshaken::before{content:"";position:absolute;inset:-8px -4px}
+.smshaken input{width:18px;height:18px;margin:0;position:relative;z-index:1}
+.ev .smsz{position:absolute;right:4px;bottom:3px;width:17px;height:13px;color:var(--warn);line-height:0}
+.ev .smsz svg{width:100%;height:100%}
+.ev.mitsms .m{padding-right:20px}
+.raster.klein .ev .smsz{width:7px;height:7px;border-radius:50%;background:var(--warn);right:3px;bottom:3px}
+.kleg .smsleg{display:inline-flex;align-items:center;gap:6px}
+.kleg .smsleg::before{content:none}
+.kleg .smsleg svg{width:15px;height:11px;color:var(--warn)}
+.smsvorschau{background:var(--pane);border-radius:10px;padding:10px 12px;white-space:pre-wrap}
