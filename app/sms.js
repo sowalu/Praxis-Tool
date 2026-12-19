@@ -17,6 +17,9 @@ export const SMS_VORLAGEN = {
   smsErinnerung: 'Hallo {Vorname}, ich erinnere dich an deinen Termin am {Tag}, {Datum}, um {Uhrzeit}. Falls du nicht kannst, gib mir bitte kurz Bescheid. Liebe Grüße, {Absender}',
 };
 
+// Ob ein Tipp auf „SMS“ oder „Kopieren“ die SMS gleich als verschickt abhakt (in den Praxis-Daten einstellbar).
+export const SMS_EINSTELLUNGEN = { ...SMS_VORLAGEN, smsGleichAbhaken: false };
+
 export const SMS_PLATZHALTER = ['{Vorname}', '{Tag}', '{Datum}', '{Uhrzeit}', '{Adresse}', '{Absender}'];
 
 // Wie lange nach dem Anlegen ein Termin als neue Buchung gilt, die eine Bestätigung braucht.
@@ -58,6 +61,12 @@ function erinnert(t) {
   return null;
 }
 
+// Was heute für die jetzige Zeit des Termins verschickt wurde; bleibt bis Mitternacht auf der Liste.
+function heuteVerschickt(t, heute) {
+  const s = t.sms || {};
+  return [s.erinnerung, s.bestaetigung].find(x => passt(x, t) && x.am === heute) || null;
+}
+
 // Letzter Tag, für den Erinnerungen gezeigt werden: Sonntag dieser Woche, mindestens aber morgen.
 export const erinnerungBis = heute => {
   const sonntag = plusTage(heute, 6 - wochentag(heute));
@@ -91,8 +100,9 @@ export function smsListe(datensaetze, jetztDatum = new Date()) {
     if (frueher && !bestaetigt && !passt(sms.erinnerung, t)) art = 'neueZeit';
     else if (!bestaetigt && !sms.erinnerung && isoAus(new Date(angelegtAm(s))) >= neuAb) art = 'bestaetigung';
     else if (t.datum <= bis) art = erinnert(t) ? 'erledigt' : 'erinnerung';
+    else if (heuteVerschickt(t, heute)) art = 'erledigt';
     if (!art) continue;
-    const fertig = art === 'erledigt' ? erinnert(t) : null;
+    const fertig = art === 'erledigt' ? erinnert(t) || heuteVerschickt(t, heute) : null;
     l.push({
       satz: s, t, person, art,
       telefon: smsTelefon(t, person),
@@ -109,8 +119,8 @@ export const smsOffen = liste => liste.filter(e => e.art !== 'erledigt');
 // Termine, die noch eine Bestätigung oder die neue Zeit per SMS brauchen (Zeichen im Kalender).
 export const ohneBestaetigung = liste => new Set(liste.filter(e => e.art === 'bestaetigung' || e.art === 'neueZeit').map(e => e.satz.id));
 
-// Welche Vorlage zu einer Art gehört.
-export const vorlageFuer = art => (art === 'erinnerung' ? 'smsErinnerung' : 'smsBestaetigung');
+// Welche Vorlage zu einer Art gehört. Ein erledigter Eintrag schickt nochmal, was zuletzt geschickt wurde.
+export const vorlageFuer = (art, wie = null) => (art === 'erinnerung' || (art === 'erledigt' && wie === 'erinnert') ? 'smsErinnerung' : 'smsBestaetigung');
 
 // Termin-Daten nach dem Verschicken. Eine Bestätigung oder neue Zeit wird als Bestätigung gemerkt.
 export function smsMerken(t, art, heute) {

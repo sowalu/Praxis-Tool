@@ -437,13 +437,18 @@ function terminKurz(t) {
   if (t.datum < plusTage(h, 7)) return `${WOCHENTAGE_KURZ[wochentag(t.datum)]} ${t.uhrzeit || ''}`;
   return `${tagKurz(t.datum)}, ${t.uhrzeit || ''}`;
 }
-const smsTextVon = e => { const pr = praxisDaten(D); return smsText(pr[vorlageFuer(e.art)], e.t, e.person, pr); };
+const smsTextVon = e => { const pr = praxisDaten(D); return smsText(pr[vorlageFuer(e.art, e.erledigtWie)], e.t, e.person, pr); };
 const SMS_STATUS = { bestaetigung: 'Bestätigung', neueZeit: 'verschoben', erinnerung: 'Erinnerung' };
 
-function smsKnoepfe(e, art = e.art) {
+// Erledigte Einträge bekommen einen leisen Knopf „Nochmal“ an derselben Stelle.
+function smsKnoepfe(e) {
+  const nochmal = e.art === 'erledigt';
+  const art = nochmal ? (e.erledigtWie === 'erinnert' ? 'erinnerung' : 'bestaetigung') : e.art;
   const daten = `data-id="${e.satz.id}" data-art="${art}"`;
-  return `<a class="btn sm pri nurtouch" href="${esc(smsLink(e.telefon, smsTextVon({ ...e, art })))}" data-aktion="smsSenden" ${daten}>SMS</a><button type="button" class="btn sm pri nurmaus" data-aktion="smsKopieren" ${daten}>Kopieren</button>`;
+  const kl = `btn sm smsknopf ${nochmal ? '' : 'pri'}`;
+  return `<a class="${kl} nurtouch" href="${esc(smsLink(e.telefon, smsTextVon(e)))}" data-aktion="smsSenden" ${daten}>${nochmal ? 'Nochmal' : 'SMS'}</a><button type="button" class="${kl} nurmaus" data-aktion="smsKopieren" ${daten}${nochmal ? ' title="Nochmal kopieren"' : ''}>${nochmal ? 'Nochmal' : 'Kopieren'}</button>`;
 }
+const smsGleichAbhaken = () => praxisDaten(D).smsGleichAbhaken === true;
 
 function smsAbschnitt(l) {
   const offen = smsOffen(l).length;
@@ -460,7 +465,7 @@ function smsAbschnitt(l) {
     if (fertig) status = `<span class="leise">✓ ${e.erledigtWie} ${esc(tagKurz(e.erledigtAm).slice(3))}</span>`;
     else if (!e.telefon) status = e.person ? `<a href="#akte/${t.personId}/stamm">kein Telefon</a>` : 'kein Telefon';
     else status = `<span class="${e.art === 'erinnerung' ? '' : 'wa'}">${SMS_STATUS[e.art]}</span>`;
-    const knopf = !e.telefon && !fertig ? '' : `<span${fertig ? ' class="unsichtbar"' : ''}>${smsKnoepfe(e, fertig ? 'erinnerung' : e.art)}</span><label class="smshaken"><input type="checkbox" data-aktion="smsHaken" data-id="${e.satz.id}" data-art="${fertig ? 'erinnerung' : e.art}"${fertig ? ' checked' : ''}>verschickt</label>`;
+    const knopf = !e.telefon && !fertig ? '' : `<span>${e.telefon ? smsKnoepfe(e) : ''}</span><label class="smshaken"><input type="checkbox" data-aktion="smsHaken" data-id="${e.satz.id}" data-art="${fertig ? 'erinnerung' : e.art}"${fertig ? ' checked' : ''}>verschickt</label>`;
     return `<tr class="${fertig ? 'erledigt' : ''}"><td class="titel">${titel}<span class="nurpc smstyp">${esc(typ)}</span></td><td class="unter nurhandy">${esc(typ)}</td><td data-l="Offen">${status}</td><td class="knopf">${knopf}</td><td class="betrag">${esc(terminKurz(t))}</td></tr>`;
   }).join('');
   return `${kopf}<div class="scroll"><table class="liste smsliste"><thead><tr><th>Name</th><th class="nurhandy"></th><th>Offen</th><th></th><th class="betrag">Termin</th></tr></thead><tbody>${zeilen}</tbody></table></div>`;
@@ -501,6 +506,7 @@ async function smsMerk(id, art, an = true) {
 async function smsKopieren(id, art) {
   const text = smsTextVon(smsEintrag(id, art));
   try { await navigator.clipboard.writeText(text); } catch { throw new Error('Der Text ließ sich nicht kopieren.'); }
+  if (!smsGleichAbhaken()) { toast('Text kopiert. Hak die SMS ab, wenn sie verschickt ist.'); return; }
   toast('Text kopiert. Als verschickt abgehakt.');
   await smsMerk(id, art);
 }
@@ -2404,6 +2410,7 @@ SEITEN.praxis = () => {
   <p class="sample" style="align-self:end">Vorgabe für neue Termine im Kalender, samt Puffer. Die freien Plätze werden damit gezählt. Die Behandlungsdauer ist die Vorgabe für die erste Behandlung einer Serie, danach gilt die Dauer der letzten Behandlung. Auf den Belegen wird mit Heilmassage auf die Dauer der Behandlung aufgefüllt.</p>
   <h3>SMS</h3>
   ${SMS_FELDER.map(([k, l]) => `<label class="w">${l}<textarea name="${k}" rows="4">${esc(pr[k])}</textarea></label><p class="sample w smsvorschau" data-vorschau="${k}">${esc(smsBeispiel(pr[k], pr))}</p>`).join('')}
+  <label class="haken w"><input type="checkbox" name="smsGleichAbhaken" ${pr.smsGleichAbhaken === true ? 'checked' : ''}><span>Beim Tippen auf „SMS“ gleich als verschickt abhaken<span class="sample" style="display:block;font-size:14px">Sonst setzt du das Häkchen „verschickt“ auf „Heute“ selbst, wenn die SMS wirklich draußen ist.</span></span></label>
   <p class="sample w">Platzhalter: ${SMS_PLATZHALTER.join(', ')}. {Adresse} kommt aus Adresse und Ort oben, {Absender} ist das erste Wort deines Namens. Die Vorschau zeigt den Text am Beispiel von Anna Beispiel. Ein leeres Feld setzt den Vorschlag des Tools wieder ein.</p>
   </div>
   <p class="sample">Die Kassen-Tarife änderst du im Reiter <a href="#kassen">Kassen-Info</a>.</p>
@@ -2440,6 +2447,7 @@ async function praxisSpeichern(f) {
   if (hb == null) throw new Error('Der Hausbesuch-Zuschlag ist keine gültige Zahl.');
   daten.hausbesuchCent = hb;
   for (const [k] of SMS_FELDER) daten[k] = String(fd.get(k) || '').trim() || SMS_VORLAGEN[k];
+  daten.smsGleichAbhaken = fd.get('smsGleichAbhaken') === 'on';
   if (alt && JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { f._entwurf?.fertig(); toast('Nichts geändert.'); zeigen('praxis'); return; }
   await speichern([alt ? neueFassung(alt, daten) : { ...neuerDatensatz('praxis', daten), id: PRAXIS_ID }]);
   f._entwurf?.fertig();
@@ -3062,7 +3070,7 @@ document.addEventListener('click', async e => {
     else if (k === 'verordnung') verordnungDialog(a.dataset.p, a.dataset.id);
     else if (k === 'termin') terminDialog(a.dataset.d || heuteISO(), a.dataset.m ? Number(a.dataset.m) : null);
     else if (k === 'kalAbgesagt') abgesagtDialog();
-    else if (k === 'smsSenden') await smsMerk(a.dataset.id, a.dataset.art);
+    else if (k === 'smsSenden') { if (smsGleichAbhaken()) await smsMerk(a.dataset.id, a.dataset.art); }
     else if (k === 'smsKopieren') await smsKopieren(a.dataset.id, a.dataset.art);
     else if (k === 'smsHaken') await smsMerk(a.dataset.id, a.dataset.art, a.checked);
     else if (k === 'planStart') planStart(a.dataset.art, a.dataset.p || null);
