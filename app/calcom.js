@@ -168,7 +168,8 @@ export function buchungZuTermin(b, typen = new Map()) {
 const CAL_FELDER = ['datum', 'uhrzeit', 'dauerMin', 'name', 'email', 'telefon', 'leistung', 'notiz', 'calAbgesagt', 'calVerschobenAuf'];
 
 // Gleicht Buchungen mit den Terminen im Tool ab. Gibt nur neue oder geänderte Datensätze zurück.
-// Eine händische Zuordnung und ein nur im Tool abgesagter Termin bleiben erhalten.
+// Eine händische Zuordnung, ein nur im Tool abgesagter Termin und Felder, die im Tool geändert wurden
+// (toolEigen: Termintyp, Dauer, Name), bleiben erhalten.
 // Termine ohne Akte werden bei jedem Abgleich neu zugeordnet, falls die Akte inzwischen da ist.
 // datensaetze enthält auch die Löschvermerke.
 export function abgleichen(datensaetze, buchungen, typen = new Map(), zeit = jetzt()) {
@@ -189,7 +190,8 @@ export function abgleichen(datensaetze, buchungen, typen = new Map(), zeit = jet
     }
     const a = aktuell(alt);
     const t = { ...a };
-    for (const k of CAL_FELDER) t[k] = cal[k];
+    const eigen = new Set(a.toolEigen || []);
+    for (const k of CAL_FELDER) if (!eigen.has(k)) t[k] = cal[k];
     if (!t.personId && !t.zuordnungHaendisch) t.personId = personZuTermin(datensaetze, cal);
     t.storniert = Boolean(t.calAbgesagt || t.imToolAbgesagt);
     if (JSON.stringify(t) === JSON.stringify(a)) continue;
