@@ -7,8 +7,9 @@ import {
   euroZuCent, centZuEuro, bereinigeDoku, textSicher as esc, dokuAlsText,
   paket, zusammenfuehren, fingerabdruck, TERMINTYPEN, terminTyp, behandlungsVorgabe, vorschlaegeZuTermin,
   GEWERBE, gewerbeVon, gewerbeDerPerson,
-  ohneGeloeschte, aufbewahrenBis, akteLoeschen, geloeschteInSicherung, zurueckholen,
+  ohneGeloeschte, aufbewahrenBis, akteLoeschen, geloeschteInSicherung, zurueckholen, ANAMNESE_FELDER,
 } from './daten.js';
+import { frageZerlegen, fundstellen, akteDurchsuchen, trefferTeile, ausschnitt, datumsMuster, ZEITRAEUME, zeitraumGrenzen, behandeltIm } from './suche.js';
 import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern, entwuerfeLaden, entwurfSchreiben, entwurfLoeschen } from './speicher.js';
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 import {
@@ -247,8 +248,6 @@ const name = p => [p.vorname, p.nachname].filter(Boolean).join(' ') || 'ohne Nam
 // Kasse für eine neue Akte: leer bei Termintypen ohne Verordnung.
 const kasseVorgabe = (leistung, ohneTyp = 'ÖGK') => { const x = terminTyp(leistung); return x ? (x.mitVerordnung ? 'ÖGK' : '') : ohneTyp; };
 const verordnungenVon = pid => gueltig(D, 'verordnung').filter(s => aktuell(s).personId === pid).sort((a, b) => (aktuell(b).datum || '').localeCompare(aktuell(a).datum || ''));
-// Leistungen aus Verordnungen und Behandlungen einer Akte, für die Suche in der Liste.
-const leistungenVon = pid => [...new Set([...verordnungenVon(pid).flatMap(s => leistungenLautVerordnung(aktuell(s))), ...behandlungenVon(pid).flatMap(s => aktuell(s).leistungen || [])])];
 const behandlungenVon = (pid, mitStorno = false) => D.filter(s => s.art === 'behandlung' && aktuell(s).personId === pid && (mitStorno || !aktuell(s).storniert))
   .sort((a, b) => (aktuell(b).datum + angelegtAm(b)).localeCompare(aktuell(a).datum + angelegtAm(a)));
 const anamneseVon = pid => D.find(s => s.art === 'anamnese' && aktuell(s).personId === pid) || null;
@@ -1112,8 +1111,19 @@ document.addEventListener('keydown', e => {
 
 let filter = 'alle';
 let suche = '';
+let zeitraum = '';
+let zeitraumEigen = { von: '', bis: '' };
+let fundCache = new Map();
+// Akte, die aus der Suche geöffnet wurde: dort werden die Treffer markiert.
+let sucheInAkte = null;
+const SUB_ALLE = n => `${n} ${n === 1 ? 'Akte' : 'Akten'}, nach Nachname sortiert`;
+const zeitraumText = () => (zeitraumEigen.von || zeitraumEigen.bis ? `${zeitraumEigen.von ? datumText(zeitraumEigen.von) : '…'} – ${zeitraumEigen.bis ? datumText(zeitraumEigen.bis) : '…'}` : 'Zeitraum wählen …');
+const zeitraumOptionen = () => ZEITRAEUME.map(([k, l]) => k === 'eigen'
+  ? `<option value="eigen" ${zeitraum === 'eigen' ? 'selected' : ''}>${esc(zeitraum === 'eigen' ? zeitraumText() : l)}</option>${zeitraum === 'eigen' ? '<option value="eigenNeu">Zeitraum ändern …</option>' : ''}`
+  : `<option value="${k}" ${zeitraum === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
 SEITEN.personen = () => {
   const ps = personen().map(s => ({ s, p: aktuell(s) })).sort((a, b) => (a.p.nachname || '').localeCompare(b.p.nachname || '', 'de') || (a.p.vorname || '').localeCompare(b.p.vorname || '', 'de'));
+  fundCache = new Map(ps.map(({ s }) => [s.id, fundstellen(D, s.id)]));
   const zeilen = ps.map(({ s, p }) => {
     const v = laufendeVerordnung(D, s.id);
     const b = behandlungenVon(s.id)[0];
@@ -1121,16 +1131,112 @@ SEITEN.personen = () => {
     const gw = Object.keys(GEWERBE).filter(k => g[k]).join(' ');
     const z = v ? zaehler(D, v) : null;
     const kurz = [p.geburtsdatum ? `geb. ${datumText(p.geburtsdatum)}` : '', p.kasse || '', b ? '' : 'noch keine Behandlung'].filter(Boolean).join(' · ');
-    return `<tr data-gewerbe="${gw}" data-such="${esc(leistungenVon(s.id).join(' '))}"><td class="titel"><a href="#akte/${s.id}">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}${p.test === true ? ' <span class="pill">Testperson</span>' : ''}</td><td class="unter nurhandy">${esc(kurz)}</td><td class="nurpc">${esc(datumText(p.geburtsdatum))}</td><td class="nurpc">${esc(p.kasse || '')}</td><td data-l="Serie">${z ? `${zaehlerHtml(z)}<small>${z.gemacht} von ${z.gesamt}</small>` : ''}</td><td data-l="zuletzt behandelt">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
+    return `<tr data-pid="${s.id}" data-gewerbe="${gw}"><td class="titel"><a href="#akte/${s.id}" class="mk">${esc(p.nachname || '')}${p.nachname && p.vorname ? ', ' : ''}${esc(p.vorname || '')}</a>${g.gewerblich ? ` <span class="pill">${GEWERBE.gewerblich}</span>` : ''}${p.test === true ? ' <span class="pill">Testperson</span>' : ''}<span class="gefunden" hidden></span></td><td class="unter nurhandy mk">${esc(kurz)}</td><td class="nurpc mk">${esc(datumText(p.geburtsdatum))}</td><td class="nurpc mk">${esc(p.kasse || '')}</td><td data-l="Serie">${z ? `${zaehlerHtml(z)}<small>${z.gemacht} von ${z.gesamt}</small>` : ''}</td><td data-l="zuletzt behandelt" class="mk">${b ? esc(datumText(aktuell(b).datum)) : ''}</td></tr>`;
   }).join('');
-  return `<div class="spread"><div><h1>KundInnen</h1><p class="sub">${ps.length} ${ps.length === 1 ? 'Akte' : 'Akten'}, nach Nachname sortiert</p></div><button class="btn pri" type="button" data-aktion="neuePerson">+ Neue Akte</button></div>
-  <div class="search"><span class="suchfeld"><input id="suche" type="search" placeholder="Name oder Leistung suchen …" aria-label="Name oder Leistung suchen" value="${esc(suche)}"><button type="button" class="suchweg" data-aktion="sucheLeeren" title="Suche löschen" aria-label="Suche löschen" ${suche ? '' : 'hidden'}>×</button></span><div class="chips">${[['alle', 'Alle'], ['heilmassage', 'Heilmassage'], ['gewerblich', 'Gewerblich']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div></div>
-  ${ps.length ? `<div class="scroll"><table class="liste"><thead><tr><th>Name</th><th class="nurhandy"></th><th>Geburtsdatum</th><th>Kasse</th><th>Serie</th><th>Zuletzt</th></tr></thead><tbody>${zeilen}</tbody></table></div>` : '<p class="leer">Noch keine Akten. Leg mit „+ Neue Akte“ die erste an, oder lade eine Sicherung.</p>'}`;
+  return `<div class="spread"><div><h1>KundInnen</h1><p class="sub" id="kSub">${SUB_ALLE(ps.length)}</p></div><button class="btn pri" type="button" data-aktion="neuePerson">+ Neue Akte</button></div>
+  <div class="search"><span class="suchfeld"><input id="suche" type="search" placeholder="Name, Beschwerde, Doku oder Datum …" aria-label="In den Akten suchen: Name, Beschwerde, Doku oder Datum" value="${esc(suche)}" autocomplete="off"><button type="button" class="suchweg" data-aktion="sucheLeeren" title="Suche löschen" aria-label="Suche löschen" ${suche ? '' : 'hidden'}>×</button></span><div class="chips">${[['alle', 'Alle'], ['heilmassage', 'Heilmassage'], ['gewerblich', 'Gewerblich']].map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div><label class="zeitraum">Behandelt<select id="zeitraum" aria-label="Behandelt im Zeitraum">${zeitraumOptionen()}</select></label></div>
+  ${ps.length ? `<div class="scroll"><table class="liste"><thead><tr><th>Name</th><th class="nurhandy"></th><th>Geburtsdatum</th><th>Kasse</th><th>Serie</th><th>Zuletzt</th></tr></thead><tbody>${zeilen}</tbody></table></div><p class="leer" id="keinTreffer" hidden>Keine Akte gefunden.</p>` : '<p class="leer">Noch keine Akten. Leg mit „+ Neue Akte“ die erste an, oder lade eine Sicherung.</p>'}`;
 };
 
+// Treffer in den Textknoten eines Elements gold hinterlegen. Vorherige Markierungen werden vorher entfernt.
+function markieren(el, woerter) {
+  el.querySelectorAll('mark.tr').forEach(m => m.replaceWith(m.textContent));
+  el.normalize();
+  if (!woerter.length) return;
+  const knoten = [];
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: k => (k.parentElement?.closest('textarea, select, option, script, style, [contenteditable]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+  while (w.nextNode()) knoten.push(w.currentNode);
+  for (const k of knoten) {
+    const teile = trefferTeile(k.nodeValue, woerter);
+    if (!teile.some(t => t.treffer)) continue;
+    const frag = document.createDocumentFragment();
+    for (const t of teile) {
+      if (!t.treffer) { frag.append(t.text); continue; }
+      const m = document.createElement('mark');
+      m.className = 'tr';
+      m.textContent = t.text;
+      frag.append(m);
+    }
+    k.replaceWith(frag);
+  }
+}
+
+const markiertHtml = (text, woerter) => trefferTeile(text, woerter).map(t => (t.treffer ? `<mark class="tr">${esc(t.text)}</mark>` : esc(t.text))).join('');
+const suchMuster = frage => [...frage.woerter, ...frage.daten.map(datumsMuster)];
+
+// Zeile „gefunden in“: die erste Stelle, die nicht schon in der Liste steht, dazu die Zahl weiterer Einträge.
+function gefundenHtml(treffer, frage) {
+  const unsichtbar = treffer.filter(t => !t.sichtbar);
+  if (!unsichtbar.length) return '';
+  const t = unsichtbar[0];
+  const weitere = new Set(unsichtbar.map(x => x.ort)).size - 1;
+  const kopf = `${t.wo}${t.datum ? ' ' + datumText(t.datum) : ''}${t.feld ? ', ' + t.feld : ''}${t.storniert ? ' (storniert)' : ''}`;
+  const text = t.text ? (t.wo === 'Termin' && !t.feld ? `, ${markiertHtml(t.text, frage.woerter)}` : `: „${markiertHtml(ausschnitt(t.text, frage.woerter), frage.woerter)}“`) : '';
+  return `<b>gefunden in:</b> ${markiertHtml(kopf, suchMuster(frage))}${text}${weitere > 0 ? ` <span class="weitere">· und ${weitere} ${weitere === 1 ? 'weiterer' : 'weitere'}</span>` : ''}`;
+}
+
 function filterAnwenden() {
-  const q = suche.trim().toLowerCase();
-  $$('tbody tr').forEach(r => { r.hidden = !((r.textContent + ' ' + (r.dataset.such || '')).toLowerCase().includes(q) && (filter === 'alle' || (r.dataset.gewerbe || '').split(' ').includes(filter))); });
+  const frage = frageZerlegen(suche);
+  const grenzen = zeitraumGrenzen(zeitraum, heuteISO(), zeitraumEigen);
+  const muster = suchMuster(frage);
+  const zeilen = $$('tbody tr[data-pid]');
+  let n = 0;
+  zeilen.forEach(r => {
+    const pid = r.dataset.pid;
+    const erg = akteDurchsuchen(fundCache.get(pid) || [], frage);
+    const da = erg.passt && behandeltIm(D, pid, grenzen) && (filter === 'alle' || (r.dataset.gewerbe || '').split(' ').includes(filter));
+    r.hidden = !da;
+    if (!da) return;
+    n++;
+    r.querySelectorAll('.mk').forEach(el => markieren(el, muster));
+    const g = r.querySelector('.gefunden');
+    const html = frage.leer ? '' : gefundenHtml(erg.treffer, frage);
+    g.innerHTML = html;
+    g.hidden = !html;
+  });
+  const sub = $('#kSub');
+  const aktiv = !frage.leer || grenzen || filter !== 'alle';
+  if (sub) sub.textContent = aktiv ? `${n} von ${zeilen.length} ${zeilen.length === 1 ? 'Akte' : 'Akten'} gefunden` : SUB_ALLE(zeilen.length);
+  const leer = $('#keinTreffer');
+  if (leer) leer.hidden = !(zeilen.length && !n);
+}
+
+// In einer aus der Suche geöffneten Akte: Treffer markieren, passende Behandlungen im Verlauf aufklappen,
+// beim ersten Anzeigen zur ersten passenden Behandlung scrollen.
+let sucheScrollen = false;
+function akteTrefferZeigen(pid) {
+  if (sucheInAkte !== pid) return;
+  const frage = frageZerlegen(suche);
+  if (frage.leer) return;
+  const ids = new Set(akteDurchsuchen(fundstellen(D, pid), frage).treffer.map(t => t.behandlungId).filter(Boolean));
+  const muster = suchMuster(frage);
+  const kopf = $('#inhalt h1');
+  if (kopf) markieren(kopf, muster);
+  const inh = $('#akteInhalt');
+  if (!inh) return;
+  markieren(inh, muster);
+  const offen = [...inh.querySelectorAll('details.beh[data-id]')].filter(d => ids.has(d.dataset.id));
+  offen.forEach(d => { d.open = true; });
+  if (sucheScrollen && offen.length && offen[0].getBoundingClientRect().top > innerHeight * 0.6) offen[0].scrollIntoView({ block: 'center' });
+  sucheScrollen = false;
+}
+
+// Eigener Zeitraum für „Behandelt“: von und bis, eines darf leer bleiben.
+function zeitraumWaehlen(vorher) {
+  let gesetzt = false;
+  dialog(`<h2 style="margin:0 0 12px">Behandelt im Zeitraum</h2><div class="form"><label>von<input name="von" type="date" value="${esc(zeitraumEigen.von)}"></label><label>bis<input name="bis" type="date" value="${esc(zeitraumEigen.bis)}"></label></div><p class="sample">Es erscheinen alle, die in dieser Zeit eine Behandlung hatten. Ein Feld darf leer bleiben.</p>${dialogKnoepfe('Anwenden')}`, f => {
+    const von = f.von.value, bis = f.bis.value;
+    if (!von && !bis) { toast('Bitte mindestens ein Datum eintragen.', true); return false; }
+    zeitraumEigen = von && bis && von > bis ? { von: bis, bis: von } : { von, bis };
+    zeitraum = 'eigen';
+    gesetzt = true;
+  });
+  $('#dlg').addEventListener('close', () => {
+    if (!gesetzt) zeitraum = vorher;
+    const s = $('#zeitraum');
+    if (s) s.innerHTML = zeitraumOptionen();
+    filterAnwenden();
+  }, { once: true });
 }
 
 // ----- Akte -----
@@ -1174,7 +1280,7 @@ function verlaufHtml(pid) {
     const leistung = b.leistungen.join(' + ');
     const gewerbe = GEWERBE[gewerbeVon(b)];
     const info = [leistung.toLowerCase().includes(gewerbe.toLowerCase()) ? '' : gewerbe, leistung, b.zahlung === 'ueberweisung' ? (b.uewEingegangen ? 'Überweisung eingegangen' : 'Überweisung offen') : b.zahlung === 'bar' ? 'bar' : b.zahlung === 'bankomat' ? 'Bankomat' : '', b.preisCent != null ? centZuEuro(b.preisCent) : '', b.hausbesuchCent ? `Hausbesuch ${centZuEuro(b.hausbesuchCent)}` : '', b.dauer ? `${b.dauer} Min.` : '', beleg ? `Beleg ${beleg}` : '', b.schmerz != null ? `Schmerz ${b.schmerz}/10` : ''].filter(Boolean).join(' · ');
-    return `<details class="beh" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
+    return `<details class="beh" data-id="${s.id}" ${i < 3 && !b.storniert ? 'open' : ''}><summary><b>${esc(datumText(b.datum))}</b><span class="ds">${esc(info)}</span><span class="pill ${b.storniert ? 'bad' : ''}">${b.storniert ? 'storniert' : i === 0 ? 'zuletzt' : 'ansehen'}</span></summary>
     <div class="bbody"><div><div class="doc">${bereinigeDoku(b.doku) || '<span class="sample">Keine Doku.</span>'}</div>
     ${b.vermerk ? `<p class="sample">Vermerk für die Rechnung: ${esc(b.vermerk)}</p>` : ''}
     ${terminNotizAm(pid, b.datum) ? `<p class="sample">Notiz zum Termin: ${esc(terminNotizAm(pid, b.datum))}</p>` : ''}
@@ -1204,10 +1310,6 @@ function verordnungenHtml(pid) {
   }).join('')}</div>`;
 }
 
-const ANAMNESE_FELDER = [
-  ['beschwerden', [['wo', 'Wo und wie (stechend, dumpf, ziehend …)'], ['seit', 'Seit wann, Auslöser'], ['verlauf', 'Was verschlimmert, was hilft'], ['ziel', 'Ziel der Behandlung']]],
-  ['gesundheit', [['vorerkrankungen', 'Vorerkrankungen, Operationen, Unfälle'], ['medikamente', 'Medikamente'], ['allergien', 'Allergien (auch Öle, Cremes)'], ['alltag', 'Beruf, Sport, Alltag']]],
-];
 
 function anamneseWerte(f, roh = false) {
   const fd = new FormData(f);
@@ -2618,7 +2720,8 @@ function zeigen(ausser = null) {
   navReiterZeigen();
   const el = $('#inhalt');
   try {
-    if (r.seite === 'akte') el.innerHTML = SEITEN.akte(r.a);
+    if (r.seite !== 'akte' || r.a !== sucheInAkte) sucheInAkte = null;
+    if (r.seite === 'akte') { el.innerHTML = SEITEN.akte(r.a); akteTrefferZeigen(r.a); }
     else if (r.seite === 'behandlung') { el.innerHTML = SEITEN.behandlung(r.a, r.b); if ($('#behForm')) behandlungEinrichten(); }
     else if (r.seite === 'praxis') { el.innerHTML = SEITEN.praxis(); praxisEinrichten(); }
     else if (r.seite === 'rechnung') el.innerHTML = SEITEN.rechnung(r.a);
@@ -2651,11 +2754,14 @@ function akteInhaltNeu(ausser = null) {
   const pid = aktePid();
   if (!pid || !$('#akteInhalt')) return;
   $('#akteInhalt').innerHTML = akteInhalt(pid);
+  akteTrefferZeigen(pid);
   anamneseFotoEinsetzen();
   $$('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === aktTab); b.setAttribute('aria-selected', b.dataset.tab === aktTab); });
 }
 
 document.addEventListener('click', async e => {
+  const akteAusSuche = e.target.closest('tr[data-pid] .titel a');
+  if (akteAusSuche && !frageZerlegen(suche).leer) { sucheInAkte = akteAusSuche.closest('tr').dataset.pid; sucheScrollen = true; }
   const info = e.target.closest('[data-info]');
   if (info) { const t = document.getElementById(info.dataset.info); t.hidden = !t.hidden; info.classList.toggle('on', !t.hidden); info.setAttribute('aria-expanded', !t.hidden); return; }
   const offen = e.target.closest('[data-offen]');
@@ -2811,6 +2917,16 @@ document.addEventListener('submit', async e => {
       zeigen(ak);
     } catch (err) { zeigeFehler(err); }
   }
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id !== 'zeitraum') return;
+  const vorher = zeitraum;
+  const wert = e.target.value;
+  if (wert === 'eigen' || wert === 'eigenNeu') { zeitraumWaehlen(vorher); return; }
+  zeitraum = wert;
+  e.target.innerHTML = zeitraumOptionen();
+  filterAnwenden();
 });
 
 document.addEventListener('change', e => {
