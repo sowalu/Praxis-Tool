@@ -232,6 +232,12 @@ nav .mobil{display:none}
 
 /* Suche mit Knopf zum Leeren */
 .suchfeld{position:relative;flex:1 1 220px;display:flex}
+mark.tr{background:color-mix(in srgb,var(--gold) 38%,transparent);color:inherit;border-radius:2px;padding:0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.zeitraum{display:inline-flex;align-items:center;gap:8px;color:var(--mute);font-size:15px}
+.zeitraum select{min-height:40px;max-width:16em;border:1px solid var(--line);border-radius:10px;padding:4px 8px;background:var(--bg);color:var(--ink);font:inherit;font-size:15px}
+.liste .gefunden{display:block;font-weight:400;font-size:14px;color:var(--mute);margin-top:3px;line-height:1.4;overflow-wrap:anywhere}
+.liste .gefunden b{font-weight:600;color:var(--ink)}
+.liste .gefunden[hidden]{display:none}
 .suchfeld input{flex:1;padding-right:48px}
 .suchfeld input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
 .suchweg{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:50%;background:none;color:var(--mute);font-size:24px;line-height:1;padding:0}
