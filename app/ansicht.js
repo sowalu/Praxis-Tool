@@ -31,6 +31,7 @@ import {
   ausgaben, letzteAusgabe, jahre as geldJahre, mieteVorschlag, mieteOffen, monatText, plusMonat, jahresabrechnung, jahresBlaetter,
 } from './geld.js';
 import { xlsx } from './xlsx.js';
+import { namenTeilen } from './vornamen.js';
 import { smsListe, smsOffen, ohneBestaetigung, smsText, smsLink, smsTelefon, smsMerken, smsVergessen, vorlageFuer, erinnerungBis, SMS_VORLAGEN, SMS_PLATZHALTER } from './sms.js';
 
 const $ = s => document.querySelector(s);
@@ -470,6 +471,13 @@ function smsZuErledigen(l) {
   const teile = [b && `${b} ${b === 1 ? 'Bestätigung' : 'Bestätigungen'}`, v && `${v} verschoben`, er && `${er} ${er === 1 ? 'Erinnerung' : 'Erinnerungen'}`].filter(Boolean);
   return `<div class="hint"><div><b>${o.length === 1 ? 'Eine SMS offen' : `${o.length} SMS offen`}</b><span>${teile.join(', ')}</span></div></div>`;
 }
+
+// „In der SMS ansprechen mit“ zeigt leer den Vornamen, der gerade im Formular steht.
+document.addEventListener('input', e => {
+  if (e.target.name !== 'vorname' || !e.target.form) return;
+  const a = e.target.form.elements.ansprache;
+  if (a) a.placeholder = e.target.value.trim() || 'Vorname';
+});
 
 // Eintrag für einen Termin, auch wenn er gerade nicht auf der Liste steht.
 function smsEintrag(id, art) {
@@ -913,7 +921,7 @@ function terminDialog(datum = heuteISO(), minute = null, schluessel = null) {
     const b = e.target.closest('[data-tp]');
     if (!b) return;
     if (b.dataset.tp === 'wahl') { zustand.personId = b.dataset.p; zustand.neu = false; }
-    else if (b.dataset.tp === 'neu') { const q = (f.querySelector('#tSuche')?.value || '').trim().split(/\s+/); zustand.neu = true; zustand.vorname = q[0] || ''; zustand.nachname = q.slice(1).join(' '); }
+    else if (b.dataset.tp === 'neu') { const q = namenTeilen(f.querySelector('#tSuche')?.value); zustand.neu = true; zustand.vorname = q.vorname; zustand.nachname = q.nachname; }
     else { zustand.personId = null; zustand.neu = false; }
     personZeigen();
     (box.querySelector('#tSuche') || box.querySelector('[name=vorname]'))?.focus();
@@ -1442,7 +1450,7 @@ function anamneseHtml(pid) {
   <div class="save"><button class="btn pri" type="submit">Anamnese speichern</button></div></form>`;
 }
 
-const STAMM = [['vorname', 'Vorname'], ['nachname', 'Nachname'], ['geburtsdatum', 'Geburtsdatum', 'date'], ['svnr', 'SV-Nummer'], ['kasse', 'Kasse', 'kasse'], ['telefon', 'Telefon', 'tel'], ['email', 'E-Mail', 'email'], ['adresse', 'Adresse'], ['notiz', 'Notiz zur Person', 'notiz']];
+const STAMM = [['vorname', 'Vorname'], ['nachname', 'Nachname'], ['ansprache', 'In der SMS ansprechen mit', 'ansprache'], ['geburtsdatum', 'Geburtsdatum', 'date'], ['svnr', 'SV-Nummer'], ['kasse', 'Kasse', 'kasse'], ['telefon', 'Telefon', 'tel'], ['email', 'E-Mail', 'email'], ['adresse', 'Adresse'], ['notiz', 'Notiz zur Person', 'notiz']];
 
 // Das Häkchen „Testperson“ lässt sich nur ändern, solange für die Akte kein Beleg ausgestellt ist.
 const testGesperrt = pid => Boolean(pid) && gueltig(D, 'rechnung').some(s => aktuell(s).personId === pid && aktuell(s).status === 'ausgestellt');
@@ -1451,6 +1459,7 @@ const testFeld = (p, gesperrt) => `<label class="haken w"><input type="checkbox"
 function stammFelder(p = {}, pid = null) {
   return STAMM.map(([k, l, t]) => {
     if (t === 'notiz') return `<label class="w">${l}<textarea name="notiz" rows="2" placeholder="gilt für alle Termine, z. B. kein Öl mit Duft">${esc(p.notiz || '')}</textarea></label>`;
+    if (t === 'ansprache') return `<label>${l}<input name="ansprache" value="${esc(p.ansprache || '')}" placeholder="${esc(p.vorname || 'Vorname')}" autocomplete="off"></label>`;
     if (t === 'kasse') return `<label>${l}<select name="kasse"><option value="">keine</option>${KASSEN.map(x => `<option ${p.kasse === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
     return `<label>${l}<input name="${k}" type="${t || 'text'}" value="${esc(p[k] || '')}" ${k === 'vorname' || k === 'nachname' ? 'required' : ''} autocomplete="off"></label>`;
   }).join('') + testFeld(p, testGesperrt(pid));
@@ -1477,7 +1486,7 @@ function stammHtml(pid) {
   const p = aktuell(s);
   const e = entwuerfe.get(entwurfSchluessel('stamm', pid));
   if (stammEdit || e) return `<form id="stammForm" class="card" data-pid="${esc(pid)}">${e ? entwurfHinweis(e) : ''}<div class="form">${stammFelder(e ? { ...p, ...e.werte } : p, pid)}</div><div class="row" style="margin-top:12px"><button class="btn" type="button" data-aktion="stammAbbrechen">Abbrechen</button><button class="btn pri" type="submit">Stammdaten speichern</button></div></form>`;
-  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Testperson<b>${p.test === true ? 'ja' : 'nein'}</b></div></div>
+  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${t === 'ansprache' ? esc(p.ansprache || p.vorname || '') || '<span class="sample">nicht erfasst</span>' : esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Testperson<b>${p.test === true ? 'ja' : 'nein'}</b></div></div>
   <div class="facts" style="grid-template-columns:minmax(0,1fr)"><div>Notiz zur Person<b style="white-space:pre-wrap">${esc(p.notiz || '') || '<span class="sample">keine</span>'}</b></div></div>
   <div class="row" style="margin-top:12px;justify-content:space-between"><button class="btn sm" type="button" data-aktion="stammAendern">Stammdaten ändern</button><button class="btn sm rand-bad" type="button" data-aktion="akteLoeschen">Akte löschen …</button></div></div>`;
 }
@@ -2754,8 +2763,8 @@ function terminZuordnenDialog(s) {
   const loesen = f.querySelector('#zuordnungLoesen');
   if (loesen) loesen.onclick = async () => { try { $('#dlg').close(); await zuordnen(s, null); } catch (err) { zeigeFehler(err); } };
   f.querySelector('#neueAusTermin').onclick = () => {
-    const [vorname, ...rest] = (t.name || '').trim().split(/\s+/);
-    setTimeout(() => personDialog({ vorname, nachname: rest.join(' '), email: t.email || '', telefon: t.telefon || '', kasse: kasseVorgabe(t.leistung) }, s.id), 0);
+    const { vorname, nachname } = namenTeilen(t.name);
+    setTimeout(() => personDialog({ vorname, nachname, email: t.email || '', telefon: t.telefon || '', kasse: kasseVorgabe(t.leistung) }, s.id), 0);
   };
 }
 
