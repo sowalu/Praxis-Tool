@@ -9,6 +9,7 @@
 
 import { aktuell, angelegtAm, gueltig } from './daten.js';
 import { telefonInternational } from './calcom.js';
+import { namenTeilen } from './vornamen.js';
 import { WOCHENTAGE, plusTage, wochentag, minuten, isoAus } from './kalender.js';
 
 export const SMS_VORLAGEN = {
@@ -29,12 +30,13 @@ export function smsTelefon(t, person) {
   return telefonInternational(person && person.telefon) || telefonInternational(t.telefon) || '';
 }
 
-const vornameVon = (t, person) => String((person && (person.vorname || person.nachname)) || String(t.name || '').trim().split(/\s+/)[0] || '').trim();
+// Mit welchem Namen die SMS beginnt: „In der SMS ansprechen mit“, sonst Vorname, ohne Akte geschätzt aus dem Namen der Buchung.
+export const anspracheVon = (t, person) => String((person && (person.ansprache || person.vorname || person.nachname)) || namenTeilen(t.name).vorname || '').trim();
 
 export function smsText(vorlage, t, person, praxis) {
   const [, m, d] = t.datum.split('-').map(Number);
   const werte = {
-    Vorname: vornameVon(t, person),
+    Vorname: anspracheVon(t, person),
     Tag: WOCHENTAGE[wochentag(t.datum)],
     Datum: `${d}.${m}.`,
     Uhrzeit: t.uhrzeit || '',
