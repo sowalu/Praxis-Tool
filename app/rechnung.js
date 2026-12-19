@@ -10,7 +10,7 @@
 
 import { DAUER_VORGABE } from './kalender.js';
 import { SMS_EINSTELLUNGEN } from './sms.js';
-import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, leistungenDerBehandlung, neueFassung, centZuEuro, textSicher as esc, STANDARDPREISE, testpersonen } from './daten.js';
+import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, leistungenDerBehandlung, neueFassung, centZuEuro, euroZuCent, textSicher as esc, STANDARDPREISE, testpersonen } from './daten.js';
 
 export const TYPEN = {
   zahlung: 'Zahlungsbestätigung',
@@ -218,6 +218,32 @@ const MINUTEN = /(\d+)(\s*(?:Minuten|Min\b\.?|min\b\.?|['′’]))/i;
 export const behandlungsDauer = (b, praxis) => Number(b && b.dauer) || Number(praxis && praxis.dauerMin) || PRAXIS_VORGABE.dauerMin;
 
 // Vorgabe für eine neue Behandlung: Dauer der letzten Behandlung derselben Verordnung, sonst die Praxis-Daten.
+// Wortlaut des Hausbesuchs auf neuen Belegen. Früher ausgestellte zeigen weiter „Hausbesuch“.
+export const HAUSBESUCH_TEXT = 'Hausbesuch, ärztlich verordnet';
+
+// Was die Kasse für einen verordneten Hausbesuch zahlt, aus der Zeile „Hausbesuch …“ der Kassen-Tarife (Cent, sonst null).
+export function hausbesuchKasseCent(praxis, kasse) {
+  const i = KASSEN_SPALTEN.indexOf(kasse);
+  const zeile = tarife(praxis).find(z => /^\s*hausbesuch/i.test(String(z[0])));
+  if (i < 0 || !zeile) return null;
+  const zahl = String(zeile[i + 1] ?? '').match(/\d+(?:[.,]\d+)?/);
+  return zahl ? euroZuCent(zahl[0]) : null;
+}
+
+// Preis und Hausbesuch für eine neue Behandlung auf einer Verordnung mit Hausbesuch.
+// Gibt es bei der Person schon eine Behandlung mit Hausbesuch, gilt deren Aufteilung. Sonst bleibt der Gesamtpreis
+// (Preis plus Hausbesuch-Zuschlag der Praxis-Daten), der Hausbesuch bekommt mindestens den Betrag der Kasse und die
+// Behandlung den Rest.
+export function hausbesuchVorgabe(datensaetze, personId, kasse, preisCent, praxis = praxisDaten(datensaetze)) {
+  const letzte = gueltig(datensaetze, 'behandlung')
+    .filter(s => { const b = aktuell(s); return b.personId === personId && b.verordnungId && b.hausbesuchCent != null; })
+    .sort(datumSortiert).pop();
+  if (letzte) { const b = aktuell(letzte); return { preisCent: b.preisCent ?? 0, hausbesuchCent: b.hausbesuchCent }; }
+  const gesamt = (Number(preisCent) || 0) + (Number(praxis.hausbesuchCent) || 0);
+  const hb = Math.min(gesamt, Math.max(Number(praxis.hausbesuchCent) || 0, hausbesuchKasseCent(praxis, kasse) || 0));
+  return { preisCent: gesamt - hb, hausbesuchCent: hb };
+}
+
 export function dauerVorgabe(datensaetze, verordnungId, praxis = praxisDaten(datensaetze)) {
   const letzte = verordnungId ? behandlungenZu(datensaetze, verordnungId).sort(datumSortiert).pop() : null;
   return letzte ? behandlungsDauer(aktuell(letzte), praxis) : behandlungsDauer(null, praxis);
@@ -255,7 +281,7 @@ function haeufigsteLeistung(positionen) {
 
 function verordnungAuszug(v, praxis, positionen = []) {
   const leistung = positionen.length ? haeufigsteLeistung(positionen) : leistungAufBeleg(leistungenLautVerordnung(v), behandlungsDauer(null, praxis)).text;
-  return { datum: v.datum || '', aerztin: v.aerztin || '', diagnose: v.diagnose || '', leistung, anzahl: serienLaenge(v), hausbesuch: !!v.hausbesuch };
+  return { datum: v.datum || '', aerztin: v.aerztin || '', diagnose: v.diagnose || '', leistung, anzahl: serienLaenge(v), hausbesuch: !!v.hausbesuch, ...(v.hausbesuch ? { hausbesuchText: HAUSBESUCH_TEXT } : {}) };
 }
 
 // Ohne Verordnung zeigt eine Zahlungsbestätigung Heilmassage mit der Dauer, weil die Verordnung noch folgt.
@@ -275,6 +301,7 @@ function position(datensaetze, s, praxis, typ = '') {
     beleg: belegNummer(datensaetze, s),
     betragCent: b.preisCent ?? 0,
     hausbesuchCent: b.hausbesuchCent ?? null,
+    ...(b.hausbesuchCent ? { hausbesuchText: HAUSBESUCH_TEXT } : {}),
     vermerk: b.vermerk || '',
   };
 }
@@ -457,7 +484,7 @@ export function papierHtml(r, inhalt) {
   <div class="kopf"><p class="titel">Honorarnote Nr. ${nr}</p>${kopfOrt}</div>
   <div class="two"><div><b>Patientin</b><br>${zeilen(p && [p.name, p.geburtsdatum && `geb. ${datumText(p.geburtsdatum)}`].filter(Boolean).join(', '), p?.adresse, p && [p.svnr && `SV-Nr. ${p.svnr}`, p.kasse].filter(Boolean).join(' · '))}</div>
   <div>${v ? `<b>Ärztliche Verordnung</b> vom ${datumText(v.datum)}<br>${zeilen(v.aerztin, v.diagnose && `Diagnose: ${v.diagnose}`)}` : ''}</div></div>
-  ${v ? `<p class="leist"><b>Leistung je Termin:</b> ${esc(v.leistung)}${hb ? ', dazu Hausbesuch (verordnet)' : ''}${v.lautVerordnung ? `<span class="zeile2">laut Verordnung: ${esc(v.lautVerordnung)}</span>` : ''}</p>` : ''}
+  ${v ? `<p class="leist"><b>Leistung je Termin:</b> ${esc(v.leistung)}${hb ? (v.hausbesuchText ? `, dazu ${esc(v.hausbesuchText)}` : ', dazu Hausbesuch (verordnet)') : ''}${v.lautVerordnung ? `<span class="zeile2">laut Verordnung: ${esc(v.lautVerordnung)}</span>` : ''}</p>` : ''}
   <div class="scroll"><table class="kompakt"><thead><tr><th>Nr.</th><th>Datum</th>${mitDauer ? '<th>Dauer</th>' : ''}<th>Zahlung</th><th>Beleg-Nr.</th>${hb ? '<th class="r">Hausbesuch</th>' : ''}<th class="r">Betrag</th></tr></thead><tbody>${reihen}
   <tr class="tot"><td colspan="${sp - 1}">Summe, ${inhalt.positionen.length} ${inhalt.positionen.length === 1 ? 'Behandlung' : 'Behandlungen'}</td><td class="r">${euro(summe)}</td></tr></tbody></table></div>
   <p class="note">${sammelZahlungssatz(inhalt)}<br>${esc(inhalt.steuerhinweis)}</p>
@@ -466,7 +493,7 @@ export function papierHtml(r, inhalt) {
   }
 
   const titel = r.typ === 'zahlung' ? belegTitel(r, inhalt) : 'Rechnung';
-  const reihen = inhalt.positionen.map(x => `<tr><td>${r.typ === 'klein' ? '1 × ' : ''}${esc(x.text)}${x.lautVerordnung ? `<span class="zeile2">laut Verordnung: ${esc(x.lautVerordnung)}</span>` : ''}${x.dauer ? `<span class="zeile2">Behandlungsdauer gesamt ${esc(x.dauer)} Minuten</span>` : ''}${x.vermerk ? `<span class="vermerk">${esc(x.vermerk)}</span>` : ''}</td><td class="r">${euro(x.betragCent)}</td></tr>${x.hausbesuchCent ? `<tr><td>Hausbesuch</td><td class="r">${euro(x.hausbesuchCent)}</td></tr>` : ''}`).join('');
+  const reihen = inhalt.positionen.map(x => `<tr><td>${r.typ === 'klein' ? '1 × ' : ''}${esc(x.text)}${x.lautVerordnung ? `<span class="zeile2">laut Verordnung: ${esc(x.lautVerordnung)}</span>` : ''}${x.dauer ? `<span class="zeile2">Behandlungsdauer gesamt ${esc(x.dauer)} Minuten</span>` : ''}${x.vermerk ? `<span class="vermerk">${esc(x.vermerk)}</span>` : ''}</td><td class="r">${euro(x.betragCent)}</td></tr>${x.hausbesuchCent ? `<tr><td>${esc(x.hausbesuchText || 'Hausbesuch')}</td><td class="r">${euro(x.hausbesuchCent)}</td></tr>` : ''}`).join('');
   const x0 = inhalt.positionen[0];
   const zahlsatz = !x0 ? '' : bezahlt(x0) ? `Bezahlt: ${zahlungKurz(x0.zahlung)}. Betrag dankend erhalten.` : 'Zahlung per Überweisung auf das unten angegebene Konto erbeten.';
   const fuer = p ? `<p class="fuer"><b>${esc(p.name)}</b>${v && r.typ === 'zahlung' ? `<br><span class="klein">${inhalt.behandlungNr ? `Behandlung ${inhalt.behandlungNr} von ${v.anzahl} laut ` : 'Laut '}Verordnung vom ${datumText(v.datum)}</span>` : ''}</p>` : '';

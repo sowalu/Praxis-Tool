@@ -14,6 +14,7 @@ import { WOCHENTAGE, plusTage, wochentag, minuten, isoAus } from './kalender.js'
 
 export const SMS_VORLAGEN = {
   smsBestaetigung: 'Hallo {Vorname}, danke für deine Buchung! Dein Termin: {Tag}, {Datum}, um {Uhrzeit}, {Adresse}. Bitte bring ein Handtuch zum Drauflegen mit. Falls du nicht kannst, gib mir bitte kurz Bescheid. Liebe Grüße, {Absender}',
+  smsBestaetigungHausbesuch: 'Hallo {Vorname}, danke für deine Buchung! Ich komme am {Tag}, {Datum}, um {Uhrzeit} zu dir. Falls du nicht kannst, gib mir bitte kurz Bescheid. Liebe Grüße, {Absender}',
   smsErinnerung: 'Hallo {Vorname}, ich erinnere dich an deinen Termin am {Tag}, {Datum}, um {Uhrzeit}. Falls du nicht kannst, gib mir bitte kurz Bescheid. Liebe Grüße, {Absender}',
 };
 
@@ -120,7 +121,9 @@ export const smsOffen = liste => liste.filter(e => e.art !== 'erledigt');
 export const ohneBestaetigung = liste => new Set(liste.filter(e => e.art === 'bestaetigung' || e.art === 'neueZeit').map(e => e.satz.id));
 
 // Welche Vorlage zu einer Art gehört. Ein erledigter Eintrag schickt nochmal, was zuletzt geschickt wurde.
-export const vorlageFuer = (art, wie = null) => (art === 'erinnerung' || (art === 'erledigt' && wie === 'erinnert') ? 'smsErinnerung' : 'smsBestaetigung');
+// Personen mit dem Häkchen „Hausbesuch“ in den Stammdaten bekommen die Bestätigung ohne Praxisadresse.
+export const vorlageFuer = (art, wie = null, person = null) => (art === 'erinnerung' || (art === 'erledigt' && wie === 'erinnert') ? 'smsErinnerung'
+  : person && person.hausbesuch === true ? 'smsBestaetigungHausbesuch' : 'smsBestaetigung');
 
 // Termin-Daten nach dem Verschicken. Eine Bestätigung oder neue Zeit wird als Bestätigung gemerkt.
 export function smsMerken(t, art, heute) {
