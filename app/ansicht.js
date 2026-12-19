@@ -15,7 +15,7 @@ import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, Sicheru
 import {
   TYPEN, PRAXIS_ID, praxisSatz, praxisDaten, nummerTeile, naechsteNummer, doppelteNummern, ersetztDurch, rechnungenZu, belegNummer,
   faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, ZAHLUNGSARTEN, zahlungArt, offeneUeberweisungen, belegTitel, bezahlt, berichtigungEntwurf, papierHtml, zahlungKurz, behandlungsDauer, dauerVorgabe,
-  kleinAusgestellt, zuordenbareBehandlungen, zuordnen,
+  kleinAusgestellt, zuordenbareBehandlungen, zuordnen, hausbesuchVorgabe, hausbesuchKasseCent, HAUSBESUCH_TEXT,
   KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug, umsatzGewerblich, grenzeStand, TOLERANZ_PROZENT,
 } from './rechnung.js';
 import {
@@ -437,7 +437,7 @@ function terminKurz(t) {
   if (t.datum < plusTage(h, 7)) return `${WOCHENTAGE_KURZ[wochentag(t.datum)]} ${t.uhrzeit || ''}`;
   return `${tagKurz(t.datum)}, ${t.uhrzeit || ''}`;
 }
-const smsTextVon = e => { const pr = praxisDaten(D); return smsText(pr[vorlageFuer(e.art, e.erledigtWie)], e.t, e.person, pr); };
+const smsTextVon = e => { const pr = praxisDaten(D); return smsText(pr[vorlageFuer(e.art, e.erledigtWie, e.person)], e.t, e.person, pr); };
 const SMS_STATUS = { bestaetigung: 'Bestätigung', neueZeit: 'verschoben', erinnerung: 'Erinnerung' };
 
 // Erledigte Einträge bekommen einen leisen Knopf „Nochmal“ an derselben Stelle.
@@ -1572,19 +1572,23 @@ const STAMM = [['vorname', 'Vorname'], ['nachname', 'Nachname'], ['ansprache', '
 const testGesperrt = pid => Boolean(pid) && gueltig(D, 'rechnung').some(s => aktuell(s).personId === pid && aktuell(s).status === 'ausgestellt');
 const testFeld = (p, gesperrt) => `<label class="haken w"><input type="checkbox" name="test" ${p.test === true ? 'checked' : ''} ${gesperrt ? 'disabled' : ''}><span>Testperson<span class="sample" style="display:block;font-size:14px">${gesperrt ? 'Bleibt so, weil schon ein Beleg ausgestellt ist.' : 'Zählt nicht für Geld, eigene Belegnummern, löschbar ohne Frist.'}</span></span></label>`;
 
+const hausbesuchFeld = p => `<label class="haken w"><input type="checkbox" name="hausbesuch" ${p.hausbesuch === true ? 'checked' : ''}><span>Hausbesuch<span class="sample" style="display:block;font-size:14px">Die SMS-Bestätigung kommt ohne Praxisadresse (Vorlage in den Praxis-Daten).</span></span></label>`;
+
 function stammFelder(p = {}, pid = null) {
   return STAMM.map(([k, l, t]) => {
     if (t === 'notiz') return `<label class="w">${l}<textarea name="notiz" rows="2" placeholder="gilt für alle Termine, z. B. kein Öl mit Duft">${esc(p.notiz || '')}</textarea></label>`;
     if (t === 'ansprache') return `<label>${l}<input name="ansprache" value="${esc(p.ansprache || '')}" placeholder="${esc(p.vorname || 'Vorname')}" autocomplete="off"></label>`;
     if (t === 'kasse') return `<label>${l}<select name="kasse"><option value="">keine</option>${KASSEN.map(x => `<option ${p.kasse === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
     return `<label>${l}<input name="${k}" type="${t || 'text'}" value="${esc(p[k] || '')}" ${k === 'vorname' || k === 'nachname' ? 'required' : ''} autocomplete="off"></label>`;
-  }).join('') + testFeld(p, testGesperrt(pid));
+  }).join('') + hausbesuchFeld(p) + testFeld(p, testGesperrt(pid));
 }
 
 function stammAusForm(f, roh = false) {
   const fd = new FormData(f);
   const p = {};
   for (const [k] of STAMM) p[k] = roh ? String(fd.get(k) || '') : String(fd.get(k) || '').trim();
+  const hb = Boolean(f.elements.hausbesuch && f.elements.hausbesuch.checked);
+  p.hausbesuch = roh ? hb : hb || undefined;
   const test = Boolean(f.elements.test && f.elements.test.checked);
   p.test = roh ? test : test || undefined;
   return p;
@@ -1593,6 +1597,7 @@ function stammAusForm(f, roh = false) {
 function stammGrund(alt) {
   const p = {};
   for (const [k] of STAMM) p[k] = String(alt[k] || '');
+  p.hausbesuch = alt.hausbesuch === true || undefined;
   p.test = alt.test === true || undefined;
   return p;
 }
@@ -1602,7 +1607,7 @@ function stammHtml(pid) {
   const p = aktuell(s);
   const e = entwuerfe.get(entwurfSchluessel('stamm', pid));
   if (stammEdit || e) return `<form id="stammForm" class="card" data-pid="${esc(pid)}">${e ? entwurfHinweis(e) : ''}<div class="form">${stammFelder(e ? { ...p, ...e.werte } : p, pid)}</div><div class="row" style="margin-top:12px"><button class="btn" type="button" data-aktion="stammAbbrechen">Abbrechen</button><button class="btn pri" type="submit">Stammdaten speichern</button></div></form>`;
-  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${t === 'ansprache' ? esc(p.ansprache || p.vorname || '') || '<span class="sample">nicht erfasst</span>' : esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Testperson<b>${p.test === true ? 'ja' : 'nein'}</b></div></div>
+  return `<div class="card"><div class="facts">${STAMM.filter(([k]) => !['vorname', 'nachname', 'notiz'].includes(k)).map(([k, l, t]) => `<div>${l}<b>${t === 'ansprache' ? esc(p.ansprache || p.vorname || '') || '<span class="sample">nicht erfasst</span>' : esc(t === 'date' ? datumText(p[k]) : p[k] || '') || '<span class="sample">nicht erfasst</span>'}</b></div>`).join('')}<div>Hausbesuch<b>${p.hausbesuch === true ? 'ja' : 'nein'}</b></div><div>Testperson<b>${p.test === true ? 'ja' : 'nein'}</b></div></div>
   <div class="facts" style="grid-template-columns:minmax(0,1fr)"><div>Notiz zur Person<b style="white-space:pre-wrap">${esc(p.notiz || '') || '<span class="sample">keine</span>'}</b></div></div>
   <div class="row" style="margin-top:12px;justify-content:space-between"><button class="btn sm" type="button" data-aktion="stammAendern">Stammdaten ändern</button><button class="btn sm rand-bad" type="button" data-aktion="akteLoeschen">Akte löschen …</button></div></div>`;
 }
@@ -1631,17 +1636,19 @@ SEITEN.behandlung = (pid, bid) => {
   const pr = praxisDaten(D);
   const vorgabe = behandlungsVorgabe(D, pid, heuteISO(), pr.preise);
   const hbMoeglich = !!(v && v.hausbesuch);
+  const hbVorgabe = hbMoeglich && !a ? hausbesuchVorgabe(D, pid, v.kasse, vorgabe.preisCent, pr) : null;
+  form.hbKasseCent = hbMoeglich ? hausbesuchKasseCent(pr, v.kasse) : null;
   // Reihenfolge der Felder wie in behandlungStand(), damit der Vergleich stimmt.
   const grund = {
     datum: a ? a.datum : heuteISO(),
-    preis: centZuEuro(a ? a.preisCent : vorgabe.preisCent).replace(' €', ''),
+    preis: centZuEuro(a ? a.preisCent : hbVorgabe ? hbVorgabe.preisCent : vorgabe.preisCent).replace(' €', ''),
     aufVerordnung: a ? !!a.verordnungId : !!vSatz,
     leistungOhne: a && !a.verordnungId ? a.leistungen[0] : vorgabe.leistungOhne,
     zahlung: a ? zahlungArt(a.zahlung) : 'bankomat',
     eingegangen: !!(a && a.uewEingegangen),
     dauer: String(a ? behandlungsDauer(a, pr) : dauerVorgabe(D, vSatz ? vSatz.id : null, pr)),
     belegNr: a ? a.belegNr || '' : '',
-    hausbesuch: a ? (a.hausbesuchCent != null ? centZuEuro(a.hausbesuchCent).replace(' €', '') : '') : hbMoeglich ? centZuEuro(pr.hausbesuchCent).replace(' €', '') : '',
+    hausbesuch: a ? (a.hausbesuchCent != null ? centZuEuro(a.hausbesuchCent).replace(' €', '') : '') : hbVorgabe ? centZuEuro(hbVorgabe.hausbesuchCent).replace(' €', '') : '',
     vermerk: a ? a.vermerk || '' : '',
     schmerz: a ? a.schmerz : null,
     doku: dokuNormal(a ? a.doku : ''),
@@ -1680,7 +1687,7 @@ SEITEN.behandlung = (pid, bid) => {
   <div class="feld leistung" id="leistungBox"></div>
   <label class="feld">Dauer<span class="mit"><input name="dauer" type="number" min="1" max="600" required value="${esc(w.dauer)}" class="kurz"> Min.</span></label>
   <label class="feld">Preis<span class="mit"><input name="preis" inputmode="decimal" required value="${esc(w.preis)}" aria-label="Preis in Euro" class="kurz"> €</span></label>
-  ${hbMoeglich ? `<label class="feld">Hausbesuch<span class="mit"><input name="hausbesuch" inputmode="decimal" value="${esc(w.hausbesuch)}" aria-label="Hausbesuch in Euro" class="kurz"> €</span></label>` : ''}</div>
+  ${hbMoeglich ? `<label class="feld">Hausbesuch<span class="mit"><input name="hausbesuch" inputmode="decimal" value="${esc(w.hausbesuch)}" aria-label="Hausbesuch in Euro" class="kurz"> €</span>${form.hbKasseCent ? `<span class="sample hbkasse" id="hbKasse">Kasse zahlt bis ${esc(centZuEuro(form.hbKasseCent))}</span>` : ''}</label>` : ''}</div>
   <div class="zeile"><div class="feld"><span>Zahlung</span><span class="mit"><span class="seg" id="zahlung">${ZAHLUNGSARTEN.map(([z, , kurz]) => `<button type="button" data-z="${z}"${z === 'ueberweisung' ? ' title="Überweisung"' : ''}>${kurz}</button>`).join('')}</span>
   <label class="check uew" id="uewBox"><input type="checkbox" name="uewEingegangen" ${w.eingegangen ? 'checked' : ''}> eingegangen</label></span></div>
   <label class="feld">Beleg-Nr.<input name="belegNr" value="${esc(w.belegNr)}" placeholder="vom Block" class="beleg"></label>
@@ -1819,11 +1826,19 @@ function behandlungEinrichten() {
     if (b) { form.schmerz = form.schmerz === +b.dataset.s ? null : +b.dataset.s; schmerzZeigen(); }
   };
   $('#behForm [name=datum]').onchange = gleicherTagPruefen;
+  const hbFeld = $('#behForm [name=hausbesuch]');
+  if (hbFeld && $('#hbKasse')) { hbKasseZeigen(); hbFeld.oninput = hbKasseZeigen; }
   $$('[data-cmd]').forEach(b => { b.onmousedown = e => { e.preventDefault(); document.execCommand(b.dataset.cmd); }; });
   $('#behForm').onsubmit = async e => {
     e.preventDefault();
     try { await behandlungSpeichern(); } catch (err) { zeigeFehler(err); }
   };
+}
+
+// Liegt der Hausbesuch unter dem Betrag der Kasse, steht leise daneben, was die Kasse zahlen würde. Der Platz bleibt frei.
+function hbKasseZeigen() {
+  const c = euroZuCent($('#behForm [name=hausbesuch]').value || '0');
+  $('#hbKasse').style.visibility = c != null && c < form.hbKasseCent ? 'visible' : 'hidden';
 }
 
 // Was gerade im Formular steht, in derselben Feld-Reihenfolge wie „grund“ in SEITEN.behandlung.
@@ -2144,7 +2159,7 @@ function rechnungBearbeitenDialog(s, neu = false, schluessel = null) {
       const alt = inh.positionen[i] || {};
       // Auf der Sammelrechnung behält ein Termin mit abweichender Leistung seinen eigenen Text.
       const eigen = sammel && v && alt.text && alt.text !== v.leistung;
-      return { datum: d, text: sammel ? (eigen ? alt.text : v ? String(fd.get('v_leistung') || '') : '') : text[i], lautVerordnung: alt.lautVerordnung || '', hinweis: alt.hinweis || '', dauer: alt.dauer ?? null, ...zahlungAusWahl(zahlung[i]), beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, vermerk: vermerk[i] };
+      return { datum: d, text: sammel ? (eigen ? alt.text : v ? String(fd.get('v_leistung') || '') : '') : text[i], lautVerordnung: alt.lautVerordnung || '', hinweis: alt.hinweis || '', dauer: alt.dauer ?? null, ...zahlungAusWahl(zahlung[i]), beleg: sammel ? beleg[i] : '', betragCent, hausbesuchCent, ...(hausbesuchCent && (alt.hausbesuchText || v) ? { hausbesuchText: alt.hausbesuchText || HAUSBESUCH_TEXT } : {}), vermerk: vermerk[i] };
     });
     if (!positionen.length) throw new Error('Mindestens eine Position.');
     const nm = String(fd.get('name') || '').trim();
@@ -2381,7 +2396,7 @@ const PRAXIS_FELDER = [
 ];
 const PREIS_FELDER = [['heilmassage', 'Heilmassage, Vorgabe mit Verordnung'], ['lymphdrainage', 'Lymphdrainage (Termintyp)'], ['entspannung', 'Entspannungsmassage'], ['team', 'Massage fürs Team']];
 
-const SMS_FELDER = [['smsBestaetigung', 'Bestätigung nach der Buchung'], ['smsErinnerung', 'Erinnerung vor dem Termin']];
+const SMS_FELDER = [['smsBestaetigung', 'Bestätigung nach der Buchung'], ['smsBestaetigungHausbesuch', 'Bestätigung bei Hausbesuch'], ['smsErinnerung', 'Erinnerung vor dem Termin']];
 function smsBeispiel(vorlage, pr) {
   const h = heuteISO();
   return smsText(vorlage, { datum: plusTage(h, ((2 - wochentag(h) + 7) % 7) || 7), uhrzeit: '14:00' }, { vorname: 'Anna', nachname: 'Beispiel' }, pr);
@@ -2401,6 +2416,7 @@ SEITEN.praxis = () => {
   ${PREIS_FELDER.map(([k, l]) => `<label>${l} (€)<input name="preis_${k}" inputmode="decimal" value="${esc(euroFeld(pr.preise[k]))}"></label>`).join('')}
   <label>Behandlungsdauer (Min.)<input name="dauerMin" type="number" min="1" max="600" value="${esc(pr.dauerMin)}"></label>
   <label>Hausbesuch-Zuschlag (€)<input name="hausbesuch" inputmode="decimal" value="${esc(euroFeld(pr.hausbesuchCent))}"></label>
+  <p class="sample w">Bei einer Verordnung mit Hausbesuch bleibt der Gesamtpreis (Preis plus Zuschlag). Der Hausbesuch bekommt mindestens den Betrag der Kasse aus der <a href="#kassen">Kassen-Info</a>, die Behandlung den Rest. Danach gilt die Aufteilung der letzten Behandlung der Person.</p>
   <h3>Miete</h3>
   <label>Fixbetrag pro Monat (€)<input name="mieteFix" inputmode="decimal" value="${esc(euroFeld(pr.mieteFixCent))}"></label>
   <label>Anteil an den Behandlungen (%)<input name="mieteProzent" inputmode="decimal" value="${esc(String(pr.mieteProzent).replace('.', ','))}"></label>
@@ -2411,7 +2427,7 @@ SEITEN.praxis = () => {
   <h3>SMS</h3>
   ${SMS_FELDER.map(([k, l]) => `<label class="w">${l}<textarea name="${k}" rows="4">${esc(pr[k])}</textarea></label><p class="sample w smsvorschau" data-vorschau="${k}">${esc(smsBeispiel(pr[k], pr))}</p>`).join('')}
   <label class="haken w"><input type="checkbox" name="smsGleichAbhaken" ${pr.smsGleichAbhaken === true ? 'checked' : ''}><span>Beim Tippen auf „SMS“ gleich als verschickt abhaken<span class="sample" style="display:block;font-size:14px">Sonst setzt du das Häkchen „verschickt“ auf „Heute“ selbst, wenn die SMS wirklich draußen ist.</span></span></label>
-  <p class="sample w">Platzhalter: ${SMS_PLATZHALTER.join(', ')}. {Adresse} kommt aus Adresse und Ort oben, {Absender} ist das erste Wort deines Namens. Die Vorschau zeigt den Text am Beispiel von Anna Beispiel. Ein leeres Feld setzt den Vorschlag des Tools wieder ein.</p>
+  <p class="sample w">Platzhalter: ${SMS_PLATZHALTER.join(', ')}. {Adresse} kommt aus Adresse und Ort oben, {Absender} ist das erste Wort deines Namens. Die Bestätigung bei Hausbesuch bekommen Personen mit dem Häkchen „Hausbesuch“ in den Stammdaten. Die Vorschau zeigt den Text am Beispiel von Anna Beispiel. Ein leeres Feld setzt den Vorschlag des Tools wieder ein.</p>
   </div>
   <p class="sample">Die Kassen-Tarife änderst du im Reiter <a href="#kassen">Kassen-Info</a>.</p>
   <div class="save"><button class="btn pri" type="submit">Speichern</button></div></form>`;

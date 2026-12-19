@@ -584,3 +584,4 @@ nav.mehrlinks::before,nav.mehrrechts::after{opacity:1}
 .kleg .smsleg svg{width:15px;height:11px;color:var(--warn)}
 .smsvorschau{background:var(--pane);border-radius:10px;padding:10px 12px;white-space:pre-wrap}
 .smsliste .smsknopf{min-width:6.2em;text-align:center}
+.bar .feld .hbkasse{font-size:13px;font-weight:500;white-space:nowrap}
