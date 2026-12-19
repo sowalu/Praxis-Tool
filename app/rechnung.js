@@ -9,6 +9,7 @@
 // ändern sich nicht mehr; eine Korrektur ist eine neue Rechnung mit Verweis auf die alte.
 
 import { DAUER_VORGABE } from './kalender.js';
+import { SMS_VORLAGEN } from './sms.js';
 import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, centZuEuro, textSicher as esc, STANDARDPREISE, testpersonen } from './daten.js';
 
 export const TYPEN = {
@@ -42,6 +43,7 @@ export const PRAXIS_VORGABE = {
   mieteProzent: 0,
   preise: STANDARDPREISE,
   tarife: null,
+  ...SMS_VORLAGEN,
 };
 
 export function praxisSatz(datensaetze) {
