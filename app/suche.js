@@ -1,7 +1,7 @@
 // Suche in den Akten: was durchsucht wird, wie eine Eingabe zerlegt wird, was passt.
 // Ohne Browser-Abhängigkeiten, damit Liste, Markierung und Akte dieselben Treffer bekommen.
 
-import { aktuell, dokuAlsText, leistungenLautVerordnung, ANAMNESE_FELDER } from './daten.js';
+import { aktuell, dokuAlsText, leistungenLautVerordnung, leistungenDerBehandlung, ANAMNESE_FELDER } from './daten.js';
 import { belegNummer } from './rechnung.js';
 import { plusTage, montagVon } from './kalender.js';
 
@@ -42,7 +42,7 @@ export function fundstellen(datensaetze, pid) {
     const b = aktuell(s);
     const x = { datum: b.datum || '', behandlungId: s.id, storniert: Boolean(b.storniert), ort: s.id };
     dazu('Doku', '', dokuAlsText(b.doku), x);
-    dazu('Behandlung', '', (b.leistungen || []).join(' + '), { ...x, nurDatum: true });
+    dazu('Behandlung', '', leistungenDerBehandlung(datensaetze, b).join(' + '), { ...x, nurDatum: true });
     dazu('Behandlung', 'Vermerk', b.vermerk, x);
     dazu('Behandlung', 'Beleg-Nr.', belegNummer(datensaetze, s), x);
   }

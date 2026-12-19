@@ -394,6 +394,11 @@ dialog.breit{max-width:980px}
 .hint.grenze.bad .balken i{background:var(--bad)}
 dialog.frage{max-width:520px}
 dialog.frage h2{margin-top:0}
+.zuordnen{margin:0 0 12px}
+#leistungBox .kopfknapp{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zuordnen label.haken{display:flex;align-items:center;gap:10px;min-height:44px;flex-wrap:wrap}
+.zuordnen label.haken input{width:22px;height:22px;margin:0}
+.zuordnen .warnung{color:var(--bad);font-size:14px}
 .uebersicht{border-collapse:collapse;margin:0 0 14px;width:100%}
 .uebersicht th{font-weight:400;color:var(--mute);text-align:start;padding:5px 16px 5px 0;white-space:nowrap;vertical-align:top}
 .uebersicht td{padding:5px 0}
