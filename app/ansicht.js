@@ -1572,7 +1572,7 @@ const STAMM = [['vorname', 'Vorname'], ['nachname', 'Nachname'], ['ansprache', '
 const testGesperrt = pid => Boolean(pid) && gueltig(D, 'rechnung').some(s => aktuell(s).personId === pid && aktuell(s).status === 'ausgestellt');
 const testFeld = (p, gesperrt) => `<label class="haken w"><input type="checkbox" name="test" ${p.test === true ? 'checked' : ''} ${gesperrt ? 'disabled' : ''}><span>Testperson<span class="sample" style="display:block;font-size:14px">${gesperrt ? 'Bleibt so, weil schon ein Beleg ausgestellt ist.' : 'Zählt nicht für Geld, eigene Belegnummern, löschbar ohne Frist.'}</span></span></label>`;
 
-const hausbesuchFeld = p => `<label class="haken w"><input type="checkbox" name="hausbesuch" ${p.hausbesuch === true ? 'checked' : ''}><span>Hausbesuch<span class="sample" style="display:block;font-size:14px">Die SMS-Bestätigung kommt ohne Praxisadresse (Vorlage in den Praxis-Daten).</span></span></label>`;
+const hausbesuchFeld = p => `<label class="haken w"><input type="checkbox" name="hausbesuch" ${p.hausbesuch === true ? 'checked' : ''}><span>Hausbesuch<span class="sample" style="display:block;font-size:14px">Behandlungen zählen nicht zur Miete, die SMS-Bestätigung kommt ohne Praxisadresse.</span></span></label>`;
 
 function stammFelder(p = {}, pid = null) {
   return STAMM.map(([k, l, t]) => {
