@@ -117,14 +117,16 @@ export function jahre(datensaetze, heute) {
 // ---------- Miete ----------
 // Fixbetrag pro Monat plus ein Anteil an den Behandlungen dieses Monats in der Praxis:
 // Behandlungen ohne Hausbesuch (Preis, nach Behandlungsdatum, ohne Stornos) und Kleinbetragsrechnungen
-// ohne Behandlung (ausgestellt, nicht berichtigt).
+// ohne Behandlung (ausgestellt, nicht berichtigt). Als Hausbesuch gilt eine Behandlung mit Hausbesuch-Betrag
+// und jede Behandlung einer Person mit dem Häkchen „Hausbesuch“ in den Stammdaten.
 
 export function mieteVorschlag(datensaetze, monat) {
   const pr = praxisDaten(datensaetze);
+  const daheim = new Set(gueltig(datensaetze, 'person').filter(s => aktuell(s).hausbesuch === true).map(s => s.id));
   let basisCent = 0;
   for (const s of geldBehandlungen(datensaetze)) {
     const b = aktuell(s);
-    if (monatVon(b.datum) === monat && !(Number(b.hausbesuchCent) > 0)) basisCent += Number(b.preisCent) || 0;
+    if (monatVon(b.datum) === monat && !(Number(b.hausbesuchCent) > 0) && !daheim.has(b.personId)) basisCent += Number(b.preisCent) || 0;
   }
   for (const e of einnahmen(datensaetze)) if (e.quelle === 'klein' && monatVon(e.datum) === monat) basisCent += e.cent - e.hausbesuchCent;
   const fixCent = Number(pr.mieteFixCent) || 0;
