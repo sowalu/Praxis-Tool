@@ -79,13 +79,16 @@ let entwurfUhr;
 // Festhalte-Funktionen der offenen Fenster und Seitenformulare mit Entwurf (siehe entwurfEinrichten).
 const aktiveEntwuerfe = new Set();
 
+// Gibt zurück, wann alles Ablegen und Löschen im Speicher angekommen ist. Wer danach die Seite wechselt,
+// wartet darauf, damit ein sofortiges Neuladen keinen schon gespeicherten Entwurf zurückbringt.
 function entwurfAblegen(schluessel, entwurf) {
   const alt = entwuerfe.get(schluessel);
-  if (!entwurf && !alt) return;
-  if (entwurf && alt && JSON.stringify(alt.werte) === JSON.stringify(entwurf.werte)) return;
+  if (!entwurf && !alt) return entwurfKette;
+  if (entwurf && alt && JSON.stringify(alt.werte) === JSON.stringify(entwurf.werte)) return entwurfKette;
   if (entwurf) entwuerfe.set(schluessel, entwurf); else entwuerfe.delete(schluessel);
   entwurfKette = entwurfKette.then(() => (entwurf ? entwurfSchreiben(entwurf) : entwurfLoeschen(schluessel))).catch(zeigeFehler);
   offenZeigen();
+  return entwurfKette;
 }
 
 // Liest die offenen Formulare der Seite und legt sie als Entwurf ab (oder entfernt den Entwurf,
@@ -1863,7 +1866,7 @@ function behandlungStand() {
 
 function behandlungFertig() {
   form.fertig = true;
-  entwurfAblegen(entwurfSchluessel('behandlung', form.pid, form.bid), null);
+  return entwurfAblegen(entwurfSchluessel('behandlung', form.pid, form.bid), null);
 }
 
 // Eingang einer Überweisung: Beim ersten Häkchen gilt heute als Tag des Eingangs, ein früher gemerkter Tag bleibt.
@@ -1910,7 +1913,7 @@ async function behandlungSpeichern() {
   const daten = behandlungAusForm();
   const alt = form.bid ? nachId.get(form.bid) : null;
   const vSatz = daten.verordnungId ? nachId.get(daten.verordnungId) : null;
-  if (alt && JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { behandlungFertig(); toast('Nichts geändert.'); location.hash = `#akte/${form.pid}`; return; }
+  if (alt && JSON.stringify(aktuell(alt)) === JSON.stringify(daten)) { await behandlungFertig(); toast('Nichts geändert.'); location.hash = `#akte/${form.pid}`; return; }
   if (vSatz && (!alt || aktuell(alt).verordnungId !== vSatz.id)) {
     if (zaehler(D, vSatz).fertig && !await frage({ titel: 'Serie schon voll', text: 'Alle Behandlungen dieser Verordnung sind schon eingetragen. Trotzdem darauf buchen?', ja: 'Trotzdem buchen' })) return;
     const vd = aktuell(vSatz).datum;
@@ -1926,7 +1929,7 @@ async function behandlungSpeichern() {
     const z = daten.verordnungId ? zaehler(D, nachId.get(daten.verordnungId)) : null;
     toast(z ? (z.fertig ? `Gespeichert. Serie abgeschlossen (${z.gemacht} von ${z.gesamt}), die Sammelrechnung ist fällig.` : `Gespeichert. ${z.gemacht} von ${z.gesamt} Behandlungen.`) : 'Gespeichert.');
   }
-  behandlungFertig();
+  await behandlungFertig();
   aktTab = 'verlauf';
   location.hash = `#akte/${form.pid}`;
 }
@@ -3129,10 +3132,10 @@ document.addEventListener('click', async e => {
       const sf = $('#stammForm');
       const sk = entwurfSchluessel('stamm', sf.dataset.pid);
       if (JSON.stringify(stammAusForm(sf)) !== JSON.stringify(stammGrund(aktuell(nachId.get(sf.dataset.pid)))) && !await frage({ titel: 'Änderungen verwerfen?', text: 'Deine Änderungen an den Stammdaten gehen verloren.', ja: 'Verwerfen', gefahr: true })) return;
-      stammEdit = false; entwurfAblegen(sk, null); akteInhaltNeu(sk);
+      stammEdit = false; await entwurfAblegen(sk, null); akteInhaltNeu(sk);
     } else if (k === 'behandlungAbbrechen') {
       if (JSON.stringify(behandlungStand()) !== JSON.stringify(form.grund) && !await frage({ titel: 'Eingaben verwerfen?', text: 'Deine Eingaben zu dieser Behandlung gehen verloren.', ja: 'Verwerfen', gefahr: true })) return;
-      behandlungFertig();
+      await behandlungFertig();
       location.hash = `#akte/${form.pid}`;
     } else if (k === 'entwurfVerwerfen') {
       if (!await frage({ titel: 'Eingaben verwerfen?', text: 'Was du hier eingetragen hast, geht verloren.', ja: 'Verwerfen', gefahr: true })) return;
@@ -3169,7 +3172,7 @@ document.addEventListener('click', async e => {
       if (!await frage({ titel: 'Behandlung stornieren?', text: 'Sie zählt dann nicht mehr zur Serie, bleibt aber in der Akte sichtbar.', ja: 'Stornieren', gefahr: true })) return;
       const s = nachId.get(form.bid);
       await speichern([neueFassung(s, { ...aktuell(s), storniert: true })]);
-      behandlungFertig();
+      await behandlungFertig();
       toast('Storniert.');
       location.hash = `#akte/${form.pid}`;
     }
@@ -3186,7 +3189,7 @@ document.addEventListener('submit', async e => {
       const neu = { ...aktuell(s), ...stammAusForm(f) };
       if (JSON.stringify(neu) !== JSON.stringify(aktuell(s))) { await speichern([neueFassung(s, neu)]); toast('Stammdaten gespeichert.'); }
       const sk = entwurfSchluessel('stamm', pid);
-      entwurfAblegen(sk, null);
+      await entwurfAblegen(sk, null);
       stammEdit = false; zeigen(sk);
     } catch (err) { zeigeFehler(err); }
   } else if (f.id === 'praxisForm') {
@@ -3205,9 +3208,9 @@ document.addEventListener('submit', async e => {
       a.erinnerung = fd.get('erinnerung') === 'on';
       const ak = entwurfSchluessel('anamnese', pid);
       a.foto = (await gewaehltesBild(f)) || (alt ? aktuell(alt).foto || null : null);
-      if (alt && JSON.stringify(a) === JSON.stringify(aktuell(alt))) { entwurfAblegen(ak, null); toast('Nichts geändert.'); zeigen(ak); return; }
+      if (alt && JSON.stringify(a) === JSON.stringify(aktuell(alt))) { await entwurfAblegen(ak, null); toast('Nichts geändert.'); zeigen(ak); return; }
       await speichern([alt ? neueFassung(alt, a) : neuerDatensatz('anamnese', a)]);
-      entwurfAblegen(ak, null);
+      await entwurfAblegen(ak, null);
       toast('Anamnese gespeichert.');
       zeigen(ak);
     } catch (err) { zeigeFehler(err); }
