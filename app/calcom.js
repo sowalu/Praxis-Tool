@@ -173,7 +173,12 @@ const CAL_FELDER = ['datum', 'uhrzeit', 'dauerMin', 'name', 'email', 'telefon', 
 // Termine ohne Akte werden bei jedem Abgleich neu zugeordnet, falls die Akte inzwischen da ist.
 // datensaetze enthält auch die Löschvermerke.
 export function abgleichen(datensaetze, buchungen, typen = new Map(), zeit = jetzt()) {
-  const nachUid = new Map(datensaetze.filter(s => s.art === 'termin' && aktuell(s).calUid).map(s => [aktuell(s).calUid, s]));
+  const nachUid = new Map();
+  for (const s of datensaetze) {
+    const uid = s.art === 'termin' && aktuell(s).calUid;
+    // Gibt es zur Buchung einen Löschvermerk und einen Termin, gilt der Termin.
+    if (uid && !(nachUid.has(uid) && istGeloescht(s))) nachUid.set(uid, s);
+  }
   const aenderungen = [];
   const bericht = { neu: 0, geaendert: 0, abgesagt: 0 };
   for (const b of buchungen) {
