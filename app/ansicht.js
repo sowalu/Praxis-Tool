@@ -7,7 +7,7 @@ import {
   euroZuCent, centZuEuro, bereinigeDoku, textSicher as esc, dokuAlsText,
   paket, zusammenfuehren, fingerabdruck, TERMINTYPEN, terminTyp, behandlungsVorgabe, vorschlaegeZuTermin,
   GEWERBE, gewerbeVon, gewerbeDerPerson,
-  ohneGeloeschte, aufbewahrenBis, akteLoeschen, geloeschteInSicherung, zurueckholen, ANAMNESE_FELDER,
+  ohneGeloeschte, aufbewahrenBis, akteLoeschen, geloeschteInSicherung, zurueckholen, doppelteTermineVereinen, ANAMNESE_FELDER,
 } from './daten.js';
 import { frageZerlegen, fundstellen, akteDurchsuchen, trefferTeile, ausschnitt, datumsMuster, ZEITRAEUME, zeitraumGrenzen, behandeltIm } from './suche.js';
 import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaftAnfordern, entwuerfeLaden, entwurfSchreiben, entwurfLoeschen } from './speicher.js';
@@ -3266,6 +3266,10 @@ async function start() {
     zeigeFehler(err);
     return;
   }
+  try {
+    const vereint = doppelteTermineVereinen(ALLE);
+    if (vereint.length) await speichern(vereint);
+  } catch (err) { zeigeFehler(err); }
   for (const [k, e] of entwuerfe) if (['behandlung', 'stamm', 'anamnese'].includes(e.art) && !nachId.get(e.pid)) entwurfAblegen(k, null);
   fussZeigen();
   zeigen();

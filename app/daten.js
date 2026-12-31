@@ -69,6 +69,7 @@ export const paket = (datensaetze, zeit = jetzt()) => ({ format: FORMAT_DATEN, v
 // ---------- Zusammenführen ----------
 // Vereinigt zwei Bestände. Einträge, die es nur auf einer Seite gibt, kommen dazu.
 // Gibt es einen Eintrag auf beiden Seiten, gilt die jüngere Fassung.
+// Dieselbe Cal.com-Buchung wird danach zu einem Termin vereint.
 
 export function zusammenfuehren(bestand, neu) {
   const map = new Map(bestand.map(s => [s.id, kopie(s)]));
@@ -86,7 +87,71 @@ export function zusammenfuehren(bestand, neu) {
       bericht.aktualisiert++;
     } else bericht.gleich++;
   }
+  for (const s of doppelteTermineVereinen([...map.values()])) map.set(s.id, s);
   return { datensaetze: [...map.values()], bericht };
+}
+
+// Holen zwei Geräte dieselbe Buchung aus Cal.com, legt jedes einen Termin mit eigener ID an.
+// Gleich ist, was dieselbe Buchungsnummer (calUid) hat. Es bleibt der Termin mit der kleinsten ID, damit
+// jedes Gerät denselben behält. Sein Inhalt ist die jüngste Fassung, ergänzt um das, was nur an einem
+// anderen steht. Die anderen werden Löschvermerke mit ersetztDurch, ohne Buchungsnummer.
+// Ist die jüngste Fassung ein Löschvermerk, gilt die Buchung überall als gelöscht.
+// Neue Fassungen sind nur eine Millisekunde jünger als ihre Vorlage, damit spätere Änderungen auf
+// einem anderen Gerät weiter gewinnen. Gibt nur die zu speichernden Datensätze zurück.
+export function doppelteTermineVereinen(datensaetze) {
+  const gruppen = new Map();
+  for (const s of datensaetze) {
+    const uid = s.art === 'termin' && aktuell(s).calUid;
+    if (uid) gruppen.set(uid, [...(gruppen.get(uid) || []), s]);
+  }
+  const personen = new Set(gueltig(datensaetze, 'person').map(s => s.id));
+  const danach = zeit => new Date(Date.parse(zeit) + 1).toISOString();
+  const aenderungen = [];
+  for (const gruppe of gruppen.values()) {
+    const lebend = gruppe.filter(s => !istGeloescht(s));
+    if (gruppe.length < 2 || !lebend.length) continue;
+    const nachZeit = [...gruppe].sort((a, b) => fassungVergleich(juengste(b), juengste(a)));
+    if (istGeloescht(nachZeit[0])) {
+      for (const s of lebend) aenderungen.push(loeschvermerk(s, aktuell(nachZeit[0]).personId, danach(geaendertAm(nachZeit[0]))));
+      continue;
+    }
+    if (lebend.length < 2) continue;
+    const [erster, ...weitere] = nachZeit.filter(s => !istGeloescht(s));
+    const daten = weitere.reduce((t, s) => terminErgaenzen(t, aktuell(s), personen), aktuell(erster));
+    const bleibt = lebend.reduce((a, b) => (b.id < a.id ? b : a));
+    const n = stabil(daten) === stabil(aktuell(bleibt)) ? kopie(bleibt) : neueFassung(bleibt, daten, danach(geaendertAm(erster)));
+    n.angelegt = lebend.map(angelegtAm).sort()[0];
+    aenderungen.push(n);
+    for (const s of lebend) if (s !== bleibt) aenderungen.push(neueFassung(s, { geloescht: true, ersetztDurch: bleibt.id }, danach(geaendertAm(s))));
+  }
+  return aenderungen;
+}
+
+// Ergänzt einen Termin um das, was nur am älteren Doppel steht: Akte, Notiz, Verschiebungen,
+// verschickte SMS, im Tool geänderte Felder und die Absage im Tool.
+function terminErgaenzen(t, alt, personen) {
+  const n = { ...t };
+  if (!n.personId && !n.zuordnungHaendisch && personen.has(alt.personId)) {
+    n.personId = alt.personId;
+    n.zuordnungHaendisch = Boolean(alt.zuordnungHaendisch);
+  }
+  const notizen = [n.toolNotiz, alt.toolNotiz].filter(Boolean);
+  if (notizen.length) n.toolNotiz = notizen[1] && !notizen[0].includes(notizen[1]) ? notizen.join('\n') : notizen[0];
+  if (alt.verschiebungen?.length) {
+    const da = new Set((n.verschiebungen || []).map(stabil));
+    n.verschiebungen = [...(n.verschiebungen || []), ...alt.verschiebungen.filter(v => !da.has(stabil(v)))];
+  }
+  for (const k of ['bestaetigung', 'erinnerung']) {
+    const x = alt.sms?.[k];
+    if (x && !(n.sms?.[k]?.am >= x.am)) n.sms = { ...(n.sms || {}), [k]: x };
+  }
+  const eigen = (alt.toolEigen || []).filter(k => !(n.toolEigen || []).includes(k));
+  if (eigen.length) {
+    for (const k of eigen) n[k] = alt[k];
+    n.toolEigen = [...(n.toolEigen || []), ...eigen];
+  }
+  if (alt.imToolAbgesagt && !n.imToolAbgesagt) { n.imToolAbgesagt = true; n.storniert = true; }
+  return kopie(n);
 }
 
 // Gleiche Inhalte ergeben die gleiche Zeichenfolge, unabhängig von der Reihenfolge.
@@ -167,7 +232,7 @@ export function geloeschteInSicherung(bestand, sicherung) {
   const akten = new Map();
   for (const s of sicherung) {
     const h = hier.get(s.id);
-    if (!h || !istGeloescht(h) || istGeloescht(s)) continue;
+    if (!h || !istGeloescht(h) || aktuell(h).ersetztDurch || istGeloescht(s)) continue;
     const pid = aktuell(h).personId || null;
     if (!akten.has(pid)) akten.set(pid, { personId: pid, name: '', ids: [] });
     akten.get(pid).ids.push(s.id);
