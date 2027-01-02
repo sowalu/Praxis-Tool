@@ -466,7 +466,7 @@ function sammelZahlungssatz(inhalt) {
   return `Offen: ${euro(betrag)} (${offen.length === 1 ? 'Termin' : 'Termine'} ${termine}). Bitte auf das unten angegebene Konto überweisen.${offen.length < ps.length ? ' Die übrigen Beträge sind bezahlt (siehe Beleg-Nr.).' : ''}`;
 }
 
-// Dateiname beim Speichern als PDF, ohne Endung: Rechnung-26012-121226-NACHNAME (Nummer 2026-012, Datum TTMMJJ).
+// Dateiname beim Speichern als PDF, ohne Endung: Rechnung-26012-121226-Nachname (Nummer 2026-012, Datum TTMMJJ).
 // Der Nachname steht nur dabei, wenn der Beleg einen Namen trägt. person: Stammdaten der Akte oder null.
 // Der Beleg kennt nur den ganzen Namen. Passt er nicht mehr zur Akte, gilt das letzte Wort als Nachname.
 export function pdfName(r, inhalt, person = null) {
@@ -475,7 +475,7 @@ export function pdfName(r, inhalt, person = null) {
   const d = /^\d\d(\d\d)-(\d\d)-(\d\d)$/.exec(inhalt.datum || '');
   const ganz = inhalt.person ? String(inhalt.person.name || '').trim() : '';
   const nachname = person && ganz === personName(person) ? person.nachname || '' : ganz.split(/\s+/).slice(1).pop() || '';
-  const sauber = nachname.toLocaleUpperCase('de').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+  const sauber = nachname.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
   return ['Rechnung', nummer, d && d[3] + d[2] + d[1], sauber].filter(Boolean).join('-');
 }
 
