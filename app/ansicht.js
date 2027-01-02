@@ -14,7 +14,7 @@ import { alleLaden, schreiben, allesLoeschen, metaLesen, metaSchreiben, dauerhaf
 import { verschluesseln, entschluesseln, dateiFehler, dateiname, ENDUNG, SicherungsFehler } from './sicherung.js';
 import {
   TYPEN, PRAXIS_ID, praxisSatz, praxisDaten, nummerTeile, naechsteNummer, doppelteNummern, ersetztDurch, rechnungenZu, belegNummer,
-  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, ZAHLUNGSARTEN, zahlungArt, offeneUeberweisungen, belegTitel, bezahlt, berichtigungEntwurf, papierHtml, zahlungKurz, behandlungsDauer, dauerVorgabe,
+  faelligeSammelrechnungen, rechnungsInhalt, summeCent, ausstellen, pruefpunkte, ZAHLUNGSARTEN, zahlungArt, offeneUeberweisungen, belegTitel, bezahlt, berichtigungEntwurf, papierHtml, pdfName, zahlungKurz, behandlungsDauer, dauerVorgabe,
   kleinAusgestellt, zuordenbareBehandlungen, zuordnen, hausbesuchVorgabe, hausbesuchKasseCent, HAUSBESUCH_TEXT,
   KASSEN_SPALTEN, KASSEN_TARIFE, tarife, steuerhinweis, praxisAuszug, umsatzGewerblich, grenzeStand, TOLERANZ_PROZENT,
 } from './rechnung.js';
@@ -3244,6 +3244,17 @@ document.addEventListener('input', e => {
   if (x) x.hidden = !suche;
   filterAnwenden();
 });
+// Der Browser schlägt beim Speichern als PDF den Seitentitel als Dateinamen vor.
+const TITEL = document.title;
+addEventListener('beforeprint', () => {
+  const [seite, id] = decodeURIComponent(location.hash.slice(1)).split('/');
+  const s = seite === 'rechnung' ? rSatz(id) : null;
+  if (!s || aktuell(s).status !== 'ausgestellt') return;
+  const r = aktuell(s);
+  document.title = pdfName(r, r.inhalt, r.personId ? pd(r.personId) : null);
+});
+addEventListener('afterprint', () => { document.title = TITEL; });
+
 addEventListener('hashchange', () => {
   if ($('#dlg').open) $('#dlg').close();
   zeigen();
