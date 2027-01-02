@@ -10,7 +10,7 @@
 
 import { DAUER_VORGABE } from './kalender.js';
 import { SMS_EINSTELLUNGEN } from './sms.js';
-import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, leistungenDerBehandlung, neueFassung, centZuEuro, euroZuCent, textSicher as esc, STANDARDPREISE, testpersonen } from './daten.js';
+import { aktuell, gueltig, gewerbeVon, behandlungenZu, serienLaenge, leistungenLautVerordnung, leistungenDerBehandlung, neueFassung, centZuEuro, euroZuCent, textSicher as esc, STANDARDPREISE, testpersonen, MINUTEN, mitMinuten } from './daten.js';
 
 export const TYPEN = {
   zahlung: 'Zahlungsbestätigung',
@@ -212,8 +212,6 @@ function personAuszug(p, voll) {
 // die Lymphdrainage; sonst kommt Heilmassage vorn dazu. Fehlt in einem Wortlaut die Minutenzahl oder ist die
 // Dauer schon erreicht, bleibt alles, wie es verordnet ist.
 
-const MINUTEN = /(\d+)(\s*(?:Minuten|Min\b\.?|min\b\.?|['′’]))/i;
-
 // Dauer einer Behandlung in Minuten: eigene Angabe, sonst die Behandlungsdauer aus den Praxis-Daten.
 export const behandlungsDauer = (b, praxis) => Number(b && b.dauer) || Number(praxis && praxis.dauerMin) || PRAXIS_VORGABE.dauerMin;
 
@@ -260,11 +258,10 @@ export function aufgefuellt(wortlaute, dauer) {
   if (ohne.length) return unveraendert(`Bei „${ohne.map(t => t.w).join('“, „')}“ steht keine Minutenzahl. Die Leistung ist nicht auf ${dauer} Minuten aufgefüllt.`);
   if (rest < 0) return unveraendert(`Laut Verordnung zusammen ${summe} Minuten, mehr als die ${dauer} Minuten der Behandlung.`);
   if (rest === 0) return unveraendert('');
-  const mit = (t, min) => t.w.replace(MINUTEN, (_, __, einheit) => `${min}${einheit}`);
   const hm = teile.findIndex(t => /heilmassage/i.test(t.w));
   const ziel = hm >= 0 ? hm : teile.every(t => /lymph/i.test(t.w)) ? 0 : -1;
   if (ziel < 0) return { leistungen: [`Heilmassage ${rest} Minuten`, ...teile.map(t => t.w)], hinweis: '' };
-  return { leistungen: teile.map((t, i) => (i === ziel ? mit(t, t.min + rest) : t.w)), hinweis: '' };
+  return { leistungen: teile.map((t, i) => (i === ziel ? mitMinuten(t.w, t.min + rest) : t.w)), hinweis: '' };
 }
 
 function leistungAufBeleg(wortlaute, dauer) {
@@ -284,12 +281,18 @@ function verordnungAuszug(v, praxis, positionen = []) {
   return { datum: v.datum || '', aerztin: v.aerztin || '', diagnose: v.diagnose || '', leistung, anzahl: serienLaenge(v), hausbesuch: !!v.hausbesuch, ...(v.hausbesuch ? { hausbesuchText: HAUSBESUCH_TEXT } : {}) };
 }
 
-// Ohne Verordnung zeigt eine Zahlungsbestätigung Heilmassage mit der Dauer, weil die Verordnung noch folgt.
+// Leistung auf einer Zahlungsbestätigung, deren Verordnung noch folgt: die gewählte Leistung, geschrieben wie auf
+// einer Verordnung („Lymphdrainage 50 Minuten“). „Massage“ heißt mit Verordnung „Heilmassage“.
+function leistungVerordnungFolgt(leistungen, dauer) {
+  const namen = leistungen.map(w => String(w).replace(MINUTEN, '').replace(/[\s,]+$/, '')).filter(Boolean).map(n => (/^massage$/i.test(n) ? 'Heilmassage' : n));
+  return `${namen.join(' + ') || 'Heilmassage'} ${dauer} Minuten`;
+}
+
 function position(datensaetze, s, praxis, typ = '') {
   const b = aktuell(s);
   const laut = leistungenDerBehandlung(datensaetze, b);
   const l = b.verordnungId ? leistungAufBeleg(laut, behandlungsDauer(b, praxis))
-    : typ === 'zahlung' ? { text: `Heilmassage ${behandlungsDauer(b, praxis)} Minuten`, hinweis: '' }
+    : typ === 'zahlung' ? { text: leistungVerordnungFolgt(laut, behandlungsDauer(b, praxis)), hinweis: '' }
     : { text: laut.join(' + '), hinweis: '' };
   return {
     datum: b.datum,

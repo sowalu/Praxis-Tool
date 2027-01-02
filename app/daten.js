@@ -308,10 +308,17 @@ export function verordnungsText(v) {
 // Leistungen, die bei einer Behandlung laut Verordnung erbracht werden (genau im Wortlaut).
 export const leistungenLautVerordnung = v => (v.leistungen || []).map(l => String(l.wortlaut || '').trim()).filter(Boolean);
 
-// Leistungen einer Behandlung: auf Verordnung immer aus der aktuellen Verordnung, sonst die gespeicherte Leistung.
+// Minutenangabe in einem Wortlaut: Zahl, dann Einheit.
+export const MINUTEN = /(\d+)(\s*(?:Minuten|Min\b\.?|min\b\.?|['′’]))/i;
+export const mitMinuten = (wortlaut, min) => wortlaut.replace(MINUTEN, (_, __, einheit) => `${min}${einheit}`);
+
+// Leistungen einer Behandlung: auf Verordnung immer aus der aktuellen Verordnung, sonst die gespeicherte Leistung
+// mit der Dauer der Behandlung.
 export function leistungenDerBehandlung(datensaetze, b) {
   const v = b.verordnungId ? datensaetze.find(s => s.id === b.verordnungId) : null;
-  return v ? leistungenLautVerordnung(aktuell(v)) : b.leistungen || [];
+  if (v) return leistungenLautVerordnung(aktuell(v));
+  const dauer = Number(b.dauer);
+  return (b.leistungen || []).map(w => (dauer > 0 ? mitMinuten(String(w), dauer) : w));
 }
 
 // Felder der Erstanamnese: Abschnitt, dann [Schlüssel, Beschriftung].
